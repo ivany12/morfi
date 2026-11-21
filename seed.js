@@ -102,7 +102,7 @@ window.TEMPLATES.shivos = () => {
     mods: mods.map(m => ({ ...m, opts: m.opts.map(([n, p]) => ({ n, p })) })),
     users: [{ id: 'u1', name: 'Ivan', role: 'dueno', pin: '1234', active: true }],
     settings: {
-      local: "Shivo's", dir: 'Tinogasta 3239, Villa del Parque', tel: '11 3045-5484', pie: 'No somos los mejores. Decidimos ser únicos.', color: '#f1bb00', estaciones: ['Cocina', 'Barra'],
+      local: "Shivo's", dir: 'Tinogasta 3239, Villa del Parque', tel: '11 3045-5484', pie: '', color: '#f1bb00', estaciones: ['Cocina', 'Barra'],
       zonas: SHIVOS_PLANO,
       medios: ['Efectivo', 'Transferencia', 'Débito', 'Crédito', 'QR Mercado Pago', 'Online PedidosYa', 'Online Rappi', 'Efectivo PedidosYa', 'Cuenta corriente'],
       canales: ['Mostrador', 'Teléfono/WhatsApp', 'PedidosYa', 'Rappi'], repartidores: ['Repartidor 1']
