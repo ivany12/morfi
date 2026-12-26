@@ -2,38 +2,71 @@
 'use strict';
 
 /* ───────── carta (productos, categorías, opciones) ───────── */
-let cartaTab = 'prods';
+let cartaTab = 'prods', pSel = null, pDraft = null, pf = { cat: '', est: '' };
+const clone = o => JSON.parse(JSON.stringify(o));
+const groupRule = g => g.max === 1 ? (g.min >= 1 ? 'Elegir uno (obligatorio)' : 'Elegir uno (opcional)') : g.min >= 1 ? 'Elegir al menos ' + g.min : 'Elegir varios (opcional)';
+const ruleKey = g => g.max === 1 ? (g.min >= 1 ? 'oner' : 'one') : (g.min || 0) === 0 && (g.max || 9) >= 9 ? 'multi' : 'custom';
+function startDraft(sel) {
+  if (sel === 'new') {
+    const cats = DB.list('cats').sort((a, b) => a.pos - b.pos);
+    pDraft = { _for: 'new', name: '', price: '', cat: pf.cat || cats[0]?.id || '', desc: '', station: settings().estaciones[0], img: '', active: true, online: true, fav: false, libre: false, receta: [], groups: [], more: false };
+  } else {
+    const p = DB.get('prods', sel);
+    if (!p) { pSel = null; pDraft = null; return; }
+    pDraft = { ...clone(p), _for: sel, price: p.price ?? '', groups: (p.mods || []).map(id => DB.get('mods', id)).filter(Boolean).map(g => ({ id: g.id, name: g.name, min: g.min || 0, max: g.max || 9, opts: g.opts.map(o => ({ n: o.n, p: o.p || 0 })) })), more: false };
+  }
+}
 VIEWFN.productos = el => {
   const cats = DB.list('cats').sort((a, b) => a.pos - b.pos);
   const prods = DB.list('prods').sort((a, b) => a.pos - b.pos);
   const mods = DB.list('mods').sort((a, b) => a.name.localeCompare(b.name));
   const edit = can('stock');
-  el.innerHTML = `<div class="page"><div class="bar"><div><h2>Carta</h2><p class="muted">${prods.filter(p => p.active !== false).length} productos activos</p></div>
-    <div class="quick">${edit ? '<button class="btn pri" id="nuevo">+ Producto</button><button class="btn" id="aum">Actualizar precios</button><button class="btn" id="imp">Importar carta</button>' : ''}<button class="btn ghost" id="qr">Carta QR / tienda</button></div></div>
-    ${tabs([['prods', 'Productos'], ['cats', 'Categorías'], ['mods', 'Opciones y extras']], cartaTab)}<div id="ct"></div></div>`;
-  const C = $('#ct', el);
+  const subtabs = tabs([['prods', 'Productos'], ['cats', 'Categorías'], ['mods', 'Opciones y extras']], cartaTab);
+  const toolbar = `<div class="bar tight"><div><h2>${cartaTab === 'prods' ? 'Productos' : cartaTab === 'cats' ? 'Categorías' : 'Opciones y extras'}</h2></div>
+    <div class="quick">${edit && cartaTab === 'prods' ? '<button class="btn" id="aum">Actualizar precios</button><button class="btn" id="imp">Importar carta</button>' : ''}<button class="btn ghost" id="qr">Carta QR / tienda</button>${edit && cartaTab === 'prods' ? '<button class="btn pri" id="nuevo">+ Nuevo producto</button>' : ''}</div></div>`;
+
   if (cartaTab === 'prods') {
-    C.innerHTML = `<input class="search" id="q" placeholder="Buscar producto…">${cats.map(c => { const l = prods.filter(p => p.cat === c.id); return l.length ? `<section class="pcat"><h3>${esc(c.name)} <span class="muted">${l.length}</span></h3><div class="tbl-wrap"><table class="tbl click">${l.map(p => { const cost = prodCost(p); return `<tr data-p="${p.id}" class="${p.active === false ? 'anul' : ''}"><td>${p.fav ? '<span class="pill">Fav</span> ' : ''}<b>${esc(p.name)}</b>${p.active === false ? ' <span class="pill">pausado</span>' : ''}${p.online === false ? ' <span class="pill">no online</span>' : ''}<br><small class="muted">${esc(p.desc || '')}</small></td><td class="muted hide-m">${esc(p.station || '')}</td><td class="r muted hide-m">${cost ? 'costo ' + money(cost) + ' · ' + Math.round((p.price - cost) / p.price * 100) + '%' : ''}</td><td class="r"><b>${money(p.price)}</b></td></tr>`; }).join('')}</table></div></section>` : ''; }).join('')}
-      ${prods.some(p => !cats.find(c => c.id === p.cat)) ? '<p class="warn">Hay productos sin categoría.</p>' : ''}`;
-    $('#q').oninput = e => { const t = e.target.value.toLowerCase(); $$('tr[data-p]', C).forEach(r => r.style.display = r.textContent.toLowerCase().includes(t) ? '' : 'none'); };
-    $$('[data-p]', C).forEach(r => r.onclick = () => edit ? editProd(DB.get('prods', r.dataset.p)) : null);
-  }
-  if (cartaTab === 'cats') {
-    C.innerHTML = `<div class="tbl-wrap narrow"><table class="tbl">${cats.map((c, i) => `<tr><td><b>${esc(c.name)}</b> <span class="muted">${prods.filter(p => p.cat === c.id).length}</span></td><td class="r">${edit ? `<button class="btn sm ghost" data-up="${i}" ${i ? '' : 'disabled'}>↑</button><button class="btn sm ghost" data-down="${i}" ${i < cats.length - 1 ? '' : 'disabled'}>↓</button><button class="btn sm ghost" data-ren="${c.id}">Renombrar</button><button class="btn sm ghost danger-t" data-del="${c.id}">Borrar</button>` : ''}</td></tr>`).join('')}</table></div>${edit ? '<button class="btn" id="ncat">+ Categoría</button>' : ''}`;
-    const swap = (i, j) => { const a = cats[i], b = cats[j]; DB.put('cats', { ...a, pos: j }); DB.put('cats', { ...b, pos: i }); cats.forEach((c, k) => c.pos !== k && k !== i && k !== j && DB.put('cats', { ...c, pos: k })); };
-    $$('[data-up]', C).forEach(b => b.onclick = () => swap(+b.dataset.up, +b.dataset.up - 1));
-    $$('[data-down]', C).forEach(b => b.onclick = () => swap(+b.dataset.down, +b.dataset.down + 1));
-    $$('[data-ren]', C).forEach(b => b.onclick = () => { const c = DB.get('cats', b.dataset.ren); ask('Renombrar', [{ name: 'n', label: 'Nombre', value: c.name }], v => { DB.put('cats', { ...c, name: v.n.trim() || c.name }); }); });
-    $$('[data-del]', C).forEach(b => b.onclick = () => { if (prods.some(p => p.cat === b.dataset.del)) return toast('Primero mové o borrá sus productos', 1); confirmBox('¿Borrar categoría?', () => DB.del('cats', b.dataset.del), 'Borrar'); });
-    $('#ncat') && ($('#ncat').onclick = () => ask('Nueva categoría', [{ name: 'name', label: 'Nombre' }], v => { if (!v.name.trim()) return false; DB.put('cats', { id: 'c' + uid(), name: v.name.trim(), pos: cats.length }); }));
-  }
-  if (cartaTab === 'mods') {
-    C.innerHTML = `<p class="muted">Grupos de opciones que se asignan a productos: extras, punto de cocción, guarnición, sabores…</p><div class="grid-cards">${mods.map(m => `<div class="card click" data-m="${m.id}"><b>${esc(m.name)}</b><span class="muted">${m.min ? 'Obligatorio · ' : ''}${m.max === 1 ? 'elige 1' : 'hasta ' + (m.max || '∞')}</span><small>${m.opts.map(o => esc(o.n) + (o.p ? ' +' + money(o.p) : '')).join(' · ')}</small><small class="muted">En ${prods.filter(p => (p.mods || []).includes(m.id)).length} productos</small></div>`).join('')}</div>${edit ? '<button class="btn" id="nmod">+ Grupo de opciones</button>' : ''}`;
-    $$('[data-m]', C).forEach(b => b.onclick = () => edit && editMod(DB.get('mods', b.dataset.m)));
-    $('#nmod') && ($('#nmod').onclick = () => editMod({ name: '', min: 0, max: 9, opts: [] }));
+    if (pSel && (!pDraft || pDraft._for !== pSel)) startDraft(pSel);
+    const used = id => prods.filter(p => (p.mods || []).includes(id)).length;
+    const q = (pf.q || '').toLowerCase();
+    let l = prods.filter(p => (!pf.cat || p.cat === pf.cat) && (!pf.est || (pf.est === 'on' ? p.active !== false : p.active === false)));
+    const flat = !!(pf.cat || pf.est);
+    const row = p => { const cost = prodCost(p), n = (p.mods || []).length; return `<tr data-p="${p.id}" class="${pSel === p.id ? 'sel' : ''} ${p.active === false ? 'anul' : ''}"><td><b>${esc(p.name)}</b>${p.fav ? ' <span class="pill">Fav</span>' : ''}${p.online === false ? ' <span class="pill">no online</span>' : ''}${p.desc ? `<span class="sub">${esc(p.desc.slice(0, 80))}</span>` : ''}</td>${flat ? `<td class="muted hide-m">${esc(cats.find(c => c.id === p.cat)?.name || '')}</td>` : ''}<td class="hide-m">${n ? `<span class="cnt" title="Grupos de extras/opciones">${n} ${n === 1 ? 'grupo' : 'grupos'}</span>` : ''}</td><td class="r muted hide-m">${cost ? 'costo ' + money(cost) + ' · ' + Math.round((p.price - cost) / p.price * 100) + '%' : ''}</td><td class="r"><b>${money(p.price)}</b></td><td class="c" style="width:64px">${edit ? `<span class="tg ${p.active === false ? '' : 'on'}" data-act="${p.id}" title="${p.active === false ? 'Pausado' : 'En venta'}"></span>` : ''}</td></tr>`; };
+    const body = flat || !cats.length ? l.map(row).join('') : cats.map(c => { const g = l.filter(p => p.cat === c.id); return g.length ? `<tr class="catrow"><td colspan="5">${esc(c.name)} · ${g.length}</td></tr>` + g.map(row).join('') : ''; }).join('') + (l.some(p => !cats.find(c => c.id === p.cat)) ? '<tr class="catrow"><td colspan="5">Sin categoría</td></tr>' + l.filter(p => !cats.find(c => c.id === p.cat)).map(row).join('') : '');
+    el.innerHTML = `<div class="page full">${subtabs}<div class="md ${pSel ? 'has-sel' : ''}"><div class="md-l">${toolbar}
+      <div class="filters"><div class="sbox"><input id="q" placeholder="Buscar producto…" value="${esc(pf.q || '')}" autocomplete="off"></div>
+        <div class="fsel"><span>Categoría</span><select id="fcat"><option value="">Todas</option>${cats.map(c => `<option value="${c.id}" ${pf.cat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+        <div class="fsel"><span>Estado</span><select id="fest"><option value="">Todos</option><option value="on" ${pf.est === 'on' ? 'selected' : ''}>En venta</option><option value="off" ${pf.est === 'off' ? 'selected' : ''}>Pausados</option></select></div></div>
+      <div class="kstrip"><div><small>En venta</small><b>${prods.filter(p => p.active !== false).length}</b></div><div><small>Pausados</small><b>${prods.filter(p => p.active === false).length}</b></div><div><small>Categorías</small><b>${cats.length}</b></div><div><small>Con extras u opciones</small><b>${prods.filter(p => (p.mods || []).length).length}</b></div></div>
+      <div class="tbl-wrap"><table class="tbl click"><thead><tr><th>Producto</th>${flat ? '<th class="hide-m">Categoría</th>' : ''}<th class="hide-m">Extras</th><th class="r hide-m">Costo</th><th class="r">Precio</th><th class="c">Venta</th></tr></thead><tbody>${body || `<tr><td colspan="6">${empty('No hay productos', 'Probá con otro filtro o creá uno nuevo')}</td></tr>`}</tbody></table></div></div>
+      <aside class="side" id="side"></aside></div></div>`;
+    const filterRows = () => { const t = $('#q').value.trim().toLowerCase(); pf.q = $('#q').value; $$('tr[data-p]', el).forEach(r => r.style.display = !t || r.textContent.toLowerCase().includes(t) ? '' : 'none'); $$('tr.catrow', el).forEach(r => { let n = r.nextElementSibling, any = false; while (n && !n.classList.contains('catrow')) { if (n.style.display !== 'none') any = true; n = n.nextElementSibling; } r.style.display = any ? '' : 'none'; }); };
+    $('#q').oninput = filterRows; filterRows();
+    $('#fcat').onchange = e => { pf.cat = e.target.value; render(); };
+    $('#fest').onchange = e => { pf.est = e.target.value; render(); };
+    $$('tr[data-p]', el).forEach(r => r.onclick = () => { if (!edit) return; pSel = r.dataset.p; pDraft = null; render(); });
+    $$('[data-act]', el).forEach(t => t.onclick = e => { e.stopPropagation(); const x = DB.get('prods', t.dataset.act); DB.put('prods', { ...x, active: x.active === false }); });
+    drawSide($('#side', el), { cats, mods, prods, edit, used });
+  } else {
+    el.innerHTML = `<div class="page">${subtabs}${toolbar}<div id="ct"></div></div>`;
+    const C = $('#ct', el);
+    if (cartaTab === 'cats') {
+      C.innerHTML = `<div class="tbl-wrap narrow"><table class="tbl">${cats.map((c, i) => `<tr><td><b>${esc(c.name)}</b> <span class="cnt">${prods.filter(p => p.cat === c.id).length}</span></td><td class="r">${edit ? `<button class="btn sm ghost" data-up="${i}" ${i ? '' : 'disabled'}>↑</button><button class="btn sm ghost" data-down="${i}" ${i < cats.length - 1 ? '' : 'disabled'}>↓</button><button class="btn sm ghost" data-ren="${c.id}">Renombrar</button><button class="btn sm ghost danger-t" data-del="${c.id}">Borrar</button>` : ''}</td></tr>`).join('')}</table></div>${edit ? '<button class="btn pri" id="ncat">+ Nueva categoría</button>' : ''}`;
+      const swap = (i, j) => { const a = cats[i], b = cats[j]; DB.put('cats', { ...a, pos: j }); DB.put('cats', { ...b, pos: i }); cats.forEach((c, k) => c.pos !== k && k !== i && k !== j && DB.put('cats', { ...c, pos: k })); };
+      $$('[data-up]', C).forEach(b => b.onclick = () => swap(+b.dataset.up, +b.dataset.up - 1));
+      $$('[data-down]', C).forEach(b => b.onclick = () => swap(+b.dataset.down, +b.dataset.down + 1));
+      $$('[data-ren]', C).forEach(b => b.onclick = () => { const c = DB.get('cats', b.dataset.ren); ask('Renombrar', [{ name: 'n', label: 'Nombre', value: c.name }], v => { DB.put('cats', { ...c, name: v.n.trim() || c.name }); }); });
+      $$('[data-del]', C).forEach(b => b.onclick = () => { if (prods.some(p => p.cat === b.dataset.del)) return toast('Primero mové o borrá sus productos', 1); confirmBox('¿Borrar categoría?', () => DB.del('cats', b.dataset.del), 'Borrar'); });
+      $('#ncat') && ($('#ncat').onclick = () => ask('Nueva categoría', [{ name: 'name', label: 'Nombre' }], v => { if (!v.name.trim()) return false; DB.put('cats', { id: 'c' + uid(), name: v.name.trim(), pos: cats.length }); }));
+    }
+    if (cartaTab === 'mods') {
+      C.innerHTML = `<p class="muted">Grupos de opciones que se asignan a productos: extras, punto de cocción, guarnición, sabores… Lo más rápido es crearlos directo desde el producto (botón “+ Agregar extra”); acá los ves todos juntos y los editás.</p><div class="grid-cards">${mods.map(m => `<div class="card click" data-m="${m.id}"><b>${esc(m.name)}</b><span class="muted">${groupRule(m)}</span><small>${m.opts.map(o => esc(o.n) + (o.p ? ' +' + money(o.p) : '')).join(' · ')}</small><small class="muted">En ${prods.filter(p => (p.mods || []).includes(m.id)).length} productos</small></div>`).join('')}</div>${edit ? '<button class="btn pri" id="nmod">+ Grupo de opciones</button>' : ''}`;
+      $$('[data-m]', C).forEach(b => b.onclick = () => edit && editMod(DB.get('mods', b.dataset.m)));
+      $('#nmod') && ($('#nmod').onclick = () => editMod({ name: '', min: 0, max: 9, opts: [] }));
+    }
   }
   $$('[data-tab]', el).forEach(b => b.onclick = () => { cartaTab = b.dataset.tab; render(); });
-  $('#nuevo') && ($('#nuevo').onclick = () => editProd({ cat: cats[0]?.id, active: true, mods: [], station: settings().estaciones[0] }));
+  $('#nuevo') && ($('#nuevo').onclick = () => { pSel = 'new'; startDraft('new'); render(); });
   $('#qr').onclick = () => showQR();
   $('#imp') && ($('#imp').onclick = () => importCarta());
   $('#aum') && ($('#aum').onclick = () => ask('Actualizar precios', [
@@ -49,6 +82,105 @@ VIEWFN.productos = el => {
     });
   }, 'Ver cambios'));
 };
+
+/* panel lateral del producto: nombre, precio, categoría y extras en una sola pantalla */
+function drawSide(side, ctx) {
+  const { cats, mods, prods, edit, used } = ctx;
+  const d = pDraft;
+  if (!edit) { side.innerHTML = `<div class="side-empty"><b>Solo el encargado puede editar la carta</b></div>`; return; }
+  if (!pSel || !d) {
+    side.innerHTML = `<div class="side-empty"><b>Elegí un producto para verlo o editarlo</b><span>o creá uno nuevo con nombre, precio y categoría</span><button class="btn pri" id="nuevo2">+ Nuevo producto</button></div>`;
+    $('#nuevo2', side).onclick = () => { pSel = 'new'; startDraft('new'); render(); };
+    return;
+  }
+  const isNew = d._for === 'new';
+  const ins = DB.list('insumos').sort((a, b) => a.name.localeCompare(b.name));
+  const est = settings().estaciones;
+  const attached = new Set(d.groups.map(g => g.id).filter(Boolean));
+  const free = mods.filter(m => !attached.has(m.id));
+  const grp = (g, gi) => { const others = g.id ? used(g.id) - (isNew ? 0 : ((DB.get('prods', d._for)?.mods || []).includes(g.id) ? 1 : 0)) : 0;
+    return `<div class="xg" data-gi="${gi}"><div class="xg-h"><div class="t"><b>${g.auto ? 'Extras de este producto' : esc(g.name || 'Extras')}</b><span>${groupRule(g)}${others > 0 ? ` · también en ${others} ${others === 1 ? 'producto' : 'productos'}` : ''}</span></div><div class="ab"><button type="button" class="link mut" data-xcfg>Reglas</button><button type="button" class="link bad" data-xrm>Quitar</button></div></div>
+      <div class="xg-b">${g.opts.map((o, oi) => `<div class="xrow"><input data-xn="${oi}" value="${esc(o.n)}" placeholder="Ej: Extra cheddar" autocomplete="off"><input data-xp="${oi}" type="number" inputmode="numeric" value="${o.p || ''}" placeholder="$ 0"><button type="button" class="btn ghost sm" data-xd="${oi}" aria-label="Quitar">×</button></div>`).join('')}<button type="button" class="link" data-xa>+ Agregar otra opción</button></div>
+      ${g.cfg ? `<div class="xcfg"><input data-gname value="${esc(g.auto ? '' : g.name || '')}" placeholder="Nombre del grupo (ej: Punto de la carne)"><select data-grule><option value="multi" ${ruleKey(g) === 'multi' ? 'selected' : ''}>Elegir varios (opcional)</option><option value="one" ${ruleKey(g) === 'one' ? 'selected' : ''}>Elegir uno (opcional)</option><option value="oner" ${ruleKey(g) === 'oner' ? 'selected' : ''}>Elegir uno (obligatorio)</option>${ruleKey(g) === 'custom' ? `<option value="custom" selected>${groupRule(g)} (actual)</option>` : ''}</select></div>` : ''}</div>`; };
+  side.innerHTML = `<div class="side-h"><span>${isNew ? 'Nuevo producto' : esc(d.name || 'Producto')}</span><button class="side-x" id="sx" aria-label="Cerrar">×</button></div>
+    <div class="side-b">
+      <div class="frow"><label>Nombre <span class="req">*</span></label><input id="f-name" value="${esc(d.name)}" placeholder="Ej: Chipi Chipi doble" autocomplete="off"></div>
+      <div class="frow"><label>Precio <span class="req">*</span></label><input id="f-price" type="number" inputmode="numeric" value="${d.price}" placeholder="$"></div>
+      <div class="frow"><label>Categoría <span class="req">*</span></label><select id="f-cat">${cats.map(c => `<option value="${c.id}" ${c.id === d.cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="__new">＋ Nueva categoría…</option></select></div>
+      <div class="fsec"><span>Extras y opciones</span><small>lo que el cliente puede sumar o elegir</small></div>
+      ${d.groups.map(grp).join('') || '<p class="muted" style="margin:6px 0 8px">Sin extras. Agregá uno y listo: nombre y cuánto suma.</p>'}
+      <div class="addx"><button type="button" class="btn sm pri" id="xnew">+ Agregar extra</button>${free.length ? `<select id="xuse"><option value="">Usar opciones que ya existen…</option>${free.map(m => `<option value="${m.id}">${esc(m.name)} (${m.opts.length})</option>`).join('')}</select>` : ''}</div>
+      <div class="fsec"><span>Más datos</span><button type="button" class="link mut" id="more">${d.more ? 'Ocultar' : 'Mostrar'}</button></div>
+      ${d.more ? `<div class="frow"><label>Descripción</label><input id="f-desc" value="${esc(d.desc || '')}" placeholder="Se ve en la carta online" autocomplete="off"></div>
+      <div class="frow"><label>Sale por</label><select id="f-st">${est.concat(['Ninguna']).map(e => `<option ${e === (d.station || est[0]) ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></div>
+      <div class="frow"><label>Foto (link)</label><input id="f-img" value="${esc(d.img || '')}" placeholder="https://…" autocomplete="off"></div>
+      <div class="checks"><label class="ck"><input type="checkbox" id="f-active" ${d.active !== false ? 'checked' : ''}> En venta</label><label class="ck"><input type="checkbox" id="f-online" ${d.online !== false ? 'checked' : ''}> En carta online</label><label class="ck"><input type="checkbox" id="f-fav" ${d.fav ? 'checked' : ''}> Favorito</label><label class="ck"><input type="checkbox" id="f-libre" ${d.libre ? 'checked' : ''}> Precio libre</label></div>
+      <h4>Receta <small class="muted">(descuenta stock y calcula el costo)</small></h4><div id="rec"></div>
+      ${ins.length ? `<div class="row"><select id="ri">${ins.map(i => `<option value="${i.id}">${esc(i.name)} (${esc(i.unit)})</option>`).join('')}</select><input id="rq" type="number" step="any" inputmode="decimal" placeholder="Cant." style="max-width:90px"><button type="button" class="btn sm" id="radd">Agregar</button></div>` : '<p class="muted">Cargá insumos en Stock para armar recetas.</p>'}` : ''}
+    </div>
+    <div class="side-f">${isNew ? '' : '<span class="grow"><button type="button" class="btn ghost danger-t" id="del">Borrar</button><button type="button" class="btn ghost" id="dup">Duplicar</button></span>'}<button type="button" class="btn ghost" id="cancel">Cancelar</button><button type="button" class="btn pri" id="save">${isNew ? 'Crear producto' : 'Guardar'}</button></div>`;
+  const again = (focus) => { const sb = $('.side-b', side), y = sb ? sb.scrollTop : 0; drawSide(side, ctx); const nb = $('.side-b', side); if (nb) nb.scrollTop = y; if (focus) { const e = $(focus, side); e && e.focus(); } };
+  const bindIn = (sel, key, num) => { const e = $(sel, side); e && (e.oninput = () => { d[key] = e.value; if (key === 'name') $('.side-h span', side).textContent = e.value || (isNew ? 'Nuevo producto' : 'Producto'); }); };
+  bindIn('#f-name', 'name'); bindIn('#f-price', 'price'); bindIn('#f-desc', 'desc'); bindIn('#f-img', 'img');
+  $('#f-st', side) && ($('#f-st', side).onchange = e => d.station = e.target.value);
+  ['active', 'online', 'fav', 'libre'].forEach(k => { const e = $('#f-' + k, side); e && (e.onchange = () => d[k] = e.checked); });
+  $('#f-cat', side).onchange = e => {
+    if (e.target.value !== '__new') return d.cat = e.target.value;
+    e.target.value = d.cat;
+    ask('Nueva categoría', [{ name: 'name', label: 'Nombre' }], v => { if (!v.name.trim()) return false; const c = DB.put('cats', { id: 'c' + uid(), name: v.name.trim(), pos: cats.length }); d.cat = c.id; setTimeout(render, 0); });
+  };
+  $('#more', side).onclick = () => { d.more = !d.more; again(); };
+  $('#sx', side).onclick = () => { pSel = null; pDraft = null; render(); };
+  // extras
+  $$('.xg', side).forEach(box => {
+    const g = d.groups[+box.dataset.gi];
+    $$('[data-xn]', box).forEach(x => x.oninput = () => g.opts[+x.dataset.xn].n = x.value);
+    $$('[data-xp]', box).forEach(x => x.oninput = () => g.opts[+x.dataset.xp].p = +x.value || 0);
+    $$('[data-xd]', box).forEach(x => x.onclick = () => { g.opts.splice(+x.dataset.xd, 1); if (!g.opts.length && !g.id) d.groups.splice(+box.dataset.gi, 1); again(); });
+    $('[data-xa]', box).onclick = () => { g.opts.push({ n: '', p: 0 }); again('.xg[data-gi="' + box.dataset.gi + '"] .xrow:last-of-type [data-xn]'); };
+    $('[data-xrm]', box).onclick = () => { d.groups.splice(+box.dataset.gi, 1); again(); };
+    $('[data-xcfg]', box).onclick = () => { g.cfg = !g.cfg; again(); };
+    const gn = $('[data-gname]', box); gn && (gn.oninput = () => { g.name = gn.value.trim(); g.auto = !g.name; });
+    const gr = $('[data-grule]', box); gr && (gr.onchange = () => { if (gr.value === 'multi') { g.min = 0; g.max = 9; } else if (gr.value === 'one') { g.min = 0; g.max = 1; } else if (gr.value === 'oner') { g.min = 1; g.max = 1; } again(); });
+  });
+  $('#xnew', side).onclick = () => {
+    let g = d.groups.find(x => x.auto || (x.id && used(x.id) <= 1 && /^Extras/i.test(x.name || '')));
+    if (!g) { g = { id: null, auto: true, name: '', min: 0, max: 9, opts: [] }; d.groups.push(g); }
+    g.opts.push({ n: '', p: 0 });
+    again('.xg[data-gi="' + d.groups.indexOf(g) + '"] .xrow:last-of-type [data-xn]');
+  };
+  $('#xuse', side) && ($('#xuse', side).onchange = e => { const m = DB.get('mods', e.target.value); if (!m) return; d.groups.push({ id: m.id, name: m.name, min: m.min || 0, max: m.max || 9, opts: m.opts.map(o => ({ n: o.n, p: o.p || 0 })) }); again(); });
+  // receta
+  if (d.more) {
+    const drawRec = () => {
+      const cost = sum(d.receta, r => (DB.get('insumos', r.ins)?.costo || 0) * r.qty);
+      $('#rec', side).innerHTML = d.receta.map((r, i) => { const x = DB.get('insumos', r.ins); return `<div class="row rec"><span>${esc(x?.name || '?')}</span><span class="muted">${num(r.qty)} ${esc(x?.unit || '')} · ${money((x?.costo || 0) * r.qty)}</span><button type="button" class="btn ghost sm" data-rx="${i}">×</button></div>`; }).join('') + (d.receta.length ? `<div class="row"><b>Costo</b><b>${money(cost)}</b></div>` : '');
+      $$('[data-rx]', side).forEach(b => b.onclick = () => { d.receta.splice(+b.dataset.rx, 1); drawRec(); });
+    };
+    drawRec();
+    $('#radd', side) && ($('#radd', side).onclick = () => { const q = +$('#rq', side).value; if (!q) return; d.receta.push({ ins: $('#ri', side).value, qty: q }); $('#rq', side).value = ''; drawRec(); });
+  }
+  $('#cancel', side).onclick = () => { if (isNew) pSel = null; pDraft = null; render(); };
+  $('#save', side).onclick = () => {
+    const name = (d.name || '').trim(), price = +d.price;
+    if (!name) { toast('Poné el nombre del producto', 1); return $('#f-name', side).focus(); }
+    if (!d.libre && (d.price === '' || !(price >= 0))) { toast('Poné el precio', 1); return $('#f-price', side).focus(); }
+    if (!d.cat) return toast('Elegí la categoría', 1);
+    const ids = [];
+    d.groups.forEach(g => {
+      const opts = g.opts.filter(o => (o.n || '').trim()).map(o => ({ n: o.n.trim(), p: +o.p || 0 }));
+      if (!opts.length) return;
+      const id = g.id || 'g' + uid();
+      DB.put('mods', { id, name: g.auto ? 'Extras · ' + name : (g.name || 'Extras'), min: g.min || 0, max: g.max || 9, opts });
+      ids.push(id);
+    });
+    const base = isNew ? {} : DB.get('prods', d._for) || {};
+    const rec = DB.put('prods', { ...base, name, price: price || 0, cat: d.cat, desc: (d.desc || '').trim(), station: d.station || est[0], img: (d.img || '').trim(), active: d.active !== false, online: d.online !== false, fav: !!d.fav, libre: !!d.libre, mods: ids, receta: d.receta || [], pos: base.pos ?? DB.list('prods').length });
+    pSel = (rec && rec.id) || base.id; pDraft = null; toast(isNew ? 'Producto creado' : 'Guardado'); render();
+  };
+  $('#del', side) && ($('#del', side).onclick = () => confirmBox('¿Borrar ' + d.name + '? (si solo no se vende más, pausalo)', () => { DB.del('prods', d._for); pSel = null; pDraft = null; render(); }, 'Borrar'));
+  $('#dup', side) && ($('#dup', side).onclick = () => { const c = clone(d); pSel = 'new'; pDraft = { ...c, _for: 'new', name: d.name + ' (copia)' }; render(); });
+}
 /* importar carta: pegar tabla -> vista previa con diferencias -> aplicar */
 function planCarta(rows, opt = {}) {
   const spec = { cat: ['categoria', 'rubro', 'familia', 'seccion', 'grupo'], name: ['producto', 'nombre', 'articulo', 'item', 'plato'], price: ['precio', 'importe', 'valor', 'precio venta', 'precio de venta'], desc: ['descripcion', 'detalle', 'ingredientes'], __need: ['name', 'price'] };
@@ -114,39 +246,6 @@ function importCarta() {
     $('#pgo', m).onclick = () => { const n = applyCarta(plan, { desc: $('#pdesc', m).checked, off: $('#poff', m).checked }); close(); toast(`Carta importada: ${n.nuevo} nuevos, ${n.precio} precios${n.off ? ', ' + n.off + ' pausados' : ''}`); };
   });
 }
-function editProd(p) {
-  const cats = DB.list('cats').sort((a, b) => a.pos - b.pos), mods = DB.list('mods'), ins = DB.list('insumos').sort((a, b) => a.name.localeCompare(b.name));
-  const est = settings().estaciones;
-  let receta = (p.receta || []).map(r => ({ ...r }));
-  const isNew = !p.id;
-  modal(`<h3>${isNew ? 'Nuevo producto' : esc(p.name)}</h3><form class="form grid2">
-    <label class="full">Nombre<input name="name" value="${esc(p.name || '')}" required></label>
-    <label>Precio<input name="price" type="number" inputmode="numeric" value="${p.price ?? ''}" required></label>
-    <label>Categoría<select name="cat">${cats.map(c => `<option value="${c.id}" ${c.id === p.cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-    <label class="full">Descripción (se ve en la carta online)<input name="desc" value="${esc(p.desc || '')}"></label>
-    <label>Sale por<select name="station">${est.concat(['Ninguna']).map(e => `<option ${e === (p.station || est[0]) ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></label>
-    <label>Foto (link, opcional)<input name="img" value="${esc(p.img || '')}" placeholder="https://…"></label>
-    <div class="full"><h4>Opciones</h4><div class="checks">${mods.map(m => `<label class="ck"><input type="checkbox" name="m_${m.id}" ${(p.mods || []).includes(m.id) ? 'checked' : ''}> ${esc(m.name)}</label>`).join('') || '<span class="muted">Creá grupos en “Opciones y extras”.</span>'}</div></div>
-    <div class="full"><h4>Receta (descuenta stock y calcula costo)</h4><div id="rec"></div>
-      ${ins.length ? `<div class="row"><select id="ri">${ins.map(i => `<option value="${i.id}">${esc(i.name)} (${esc(i.unit)})</option>`).join('')}</select><input id="rq" type="number" step="any" inputmode="decimal" placeholder="Cant." style="max-width:90px"><button type="button" class="btn sm" id="radd">Agregar</button></div>` : '<p class="muted">Cargá insumos en Stock para armar recetas.</p>'}</div>
-    <div class="full checks"><label class="ck"><input type="checkbox" name="active" ${p.active !== false ? 'checked' : ''}> Activo</label><label class="ck"><input type="checkbox" name="online" ${p.online !== false ? 'checked' : ''}> En carta online</label><label class="ck"><input type="checkbox" name="fav" ${p.fav ? 'checked' : ''}> Favorito</label><label class="ck"><input type="checkbox" name="libre" ${p.libre ? 'checked' : ''}> Precio libre</label></div>
-    <div class="btns full">${isNew ? '' : '<button type="button" class="btn ghost danger-t" id="del">Borrar</button><button type="button" class="btn ghost" id="dup">Duplicar</button>'}<button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri">Guardar</button></div></form>`, (m, close) => {
-    const drawRec = () => {
-      const cost = sum(receta, r => (DB.get('insumos', r.ins)?.costo || 0) * r.qty);
-      $('#rec', m).innerHTML = receta.map((r, i) => { const x = DB.get('insumos', r.ins); return `<div class="row rec"><span>${esc(x?.name || '?')}</span><span class="muted">${num(r.qty)} ${esc(x?.unit || '')} · ${money((x?.costo || 0) * r.qty)}</span><button type="button" class="btn ghost sm" data-rx="${i}">×</button></div>`; }).join('') + (receta.length ? `<div class="row"><b>Costo</b><b>${money(cost)}</b></div>` : '');
-      $$('[data-rx]', m).forEach(b => b.onclick = () => { receta.splice(+b.dataset.rx, 1); drawRec(); });
-    };
-    drawRec();
-    $('#radd', m) && ($('#radd', m).onclick = () => { const q = +$('#rq', m).value; if (!q) return; receta.push({ ins: $('#ri', m).value, qty: q }); $('#rq', m).value = ''; drawRec(); });
-    $('form', m).onsubmit = e => {
-      e.preventDefault(); const f = new FormData(e.target);
-      DB.put('prods', { ...p, name: f.get('name').trim(), price: +f.get('price') || 0, cat: f.get('cat'), desc: f.get('desc').trim(), station: f.get('station'), img: f.get('img').trim(), active: !!f.get('active'), online: !!f.get('online'), fav: !!f.get('fav'), libre: !!f.get('libre'), mods: mods.filter(x => f.get('m_' + x.id)).map(x => x.id), receta, pos: p.pos ?? DB.list('prods').length });
-      close(); toast('Guardado');
-    };
-    $('#del', m) && ($('#del', m).onclick = () => { close(); confirmBox('¿Borrar ' + p.name + '? (si solo no se vende más, pausalo)', () => DB.del('prods', p.id), 'Borrar'); });
-    $('#dup', m) && ($('#dup', m).onclick = () => { close(); const { id, ...rest } = p; editProd({ ...rest, name: p.name + ' (copia)' }); });
-  }, true);
-}
 function editMod(g) {
   let opts = g.opts.map(o => ({ ...o }));
   modal(`<h3>${g.id ? 'Editar opciones' : 'Nuevo grupo de opciones'}</h3><form class="form">
@@ -164,7 +263,7 @@ function editMod(g) {
     $('#oadd', m).onclick = () => { opts.push({ n: '', p: 0 }); draw(); $$('[data-on]', m).pop().focus(); };
     $('form', m).onsubmit = e => { e.preventDefault(); const f = new FormData(e.target); DB.put('mods', { ...g, id: g.id || 'g' + uid(), name: f.get('name').trim(), min: +f.get('min') || 0, max: +f.get('max') || 1, opts: opts.filter(o => o.n.trim()) }); close(); toast('Guardado'); };
     $('#del', m) && ($('#del', m).onclick = () => { close(); confirmBox('¿Borrar grupo de opciones?', () => { DB.del('mods', g.id); DB.list('prods').filter(p => (p.mods || []).includes(g.id)).forEach(p => DB.put('prods', { ...p, mods: p.mods.filter(x => x !== g.id) })); }, 'Borrar'); });
-  });
+  }, 'panel');
 }
 function showQR() {
   const url = window.PUBLIC_URL ? window.PUBLIC_URL() : location.href.replace(/app\/.*$/, 'app/carta.html');

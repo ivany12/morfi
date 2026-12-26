@@ -33,3 +33,19 @@ Estado verificado leyendo el código (26/12/2026). "Hecho" = existe y está prob
 | Cobros integrados (Fudo Pagos / Mercado Pago) | Falta | Solo existe el medio de pago como nombre |
 | Importación de datos de Fudo | Hecho (por tabla) | Importar carta y clientes pegando una tabla/CSV con vista previa; sin comitear datos de clientes |
 | Multisucursal, balanzas | Falta | No aplica a Shivo's hoy |
+
+
+## Cómo es Fudo por dentro (visto el 26/12, solo lectura) y qué copiamos
+
+Se pudieron ver Clientes, Proveedores, Gastos, Cobros, Indicadores (Ventas, Productos, Stock) y Cocina.
+Las pantallas de **Productos, Ventas y Mesas** no se abrieron desde el navegador de la sesión (quedaban en blanco), así que esas se arman con el mismo criterio de las que sí se vieron y hay que compararlas con Fudo cuando haya capturas.
+
+| En Fudo | En este sistema |
+|---|---|
+| Barra superior blanca con todas las secciones a la vista (íconos), sin menús escondidos | Igual: 14 secciones planas con ícono y nombre; se sacó el menú "Gestión" |
+| Barra oscura debajo con las pestañas de cada sección | Igual (barra negra, pestaña activa en blanco) |
+| Lista a la izquierda y panel a la derecha con el detalle; el alta y la edición se hacen en ese mismo panel, sin ventanas | Igual en Productos y Clientes; el resto de los formularios largos se abren como panel lateral |
+| Filtros con título arriba, tarjetas de números, filas cebradas, la fila elegida en amarillo | Igual |
+| Botón principal de color arriba a la derecha ("+ Nuevo …"), Cancelar / Crear abajo del panel | Igual (botón amarillo de la marca) |
+| Indicadores con variación contra el período anterior | Reportes ahora la muestra |
+| Alta de producto: nombre, precio, categoría y listo; los extras se suman en la misma pantalla | Producto nuevo en un solo panel: nombre, precio, categoría y "+ Agregar extra" (nombre y cuánto suma) ahí mismo; "Más datos" esconde lo avanzado |

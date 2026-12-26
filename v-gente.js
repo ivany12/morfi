@@ -2,30 +2,84 @@
 'use strict';
 
 /* ───────── clientes y cuentas corrientes ───────── */
-let cliQ = '', cliTab = 'lista';
+let cliQ = '', cliTab = 'lista', cliSel = null, cliEdit = null, cliSeg = '';
+const DIA = 86400000;
 VIEWFN.clientes = el => {
   const cl = DB.list('clientes');
   const mv = DB.list('ctamov');
   const saldo = {}; mv.forEach(m => saldo[m.cli] = (saldo[m.cli] || 0) + m.monto);
-  const recent = DB.list('orders').filter(o => o.cliente?.id);
-  const stats = {}; recent.forEach(o => { const s = stats[o.cliente.id] = stats[o.cliente.id] || { n: 0, t: 0, last: 0 }; if (o.estado === 'cerrada') { s.n++; s.t += orderCalc(o).total; s.last = Math.max(s.last, o.creado); } });
-  const deben = cl.filter(c => (saldo[c.id] || 0) > 0);
-  const t = cliQ.toLowerCase();
-  const list = cl.filter(c => !t || [c.nombre, c.tel, c.dir].join(' ').toLowerCase().includes(t)).sort((a, b) => (saldo[b.id] || 0) - (saldo[a.id] || 0) || (a.nombre || '').localeCompare(b.nombre || '')).slice(0, 200);
+  const stats = {}; DB.list('orders').filter(o => o.cliente?.id).forEach(o => { const s = stats[o.cliente.id] = stats[o.cliente.id] || { n: 0, t: 0, last: 0 }; if (o.estado === 'cerrada') { s.n++; s.t += orderCalc(o).total; s.last = Math.max(s.last, o.creado); } });
   if (cliTab === 'camp') return campanas(el, cl, stats, saldo);
-  el.innerHTML = `<div class="page"><div class="bar"><div><h2>Clientes</h2><p class="muted">${cl.length} clientes · ${deben.length} con saldo deudor ${deben.length ? '(' + money(sum(deben, c => saldo[c.id])) + ')' : ''}</p></div>
-    <div class="quick"><button class="btn pri" id="nuevo">+ Cliente</button><button class="btn" id="imp">Importar</button><button class="btn" id="csv">Exportar</button></div></div>
-    ${tabs([['lista', 'Clientes'], ['camp', 'Campañas']], cliTab)}
-    <input class="search" id="q" placeholder="Buscar por nombre, teléfono o dirección…" value="${esc(cliQ)}">
-    <div class="tbl-wrap"><table class="tbl click"><tr><th>Cliente</th><th class="hide-m">Teléfono</th><th class="hide-m">Dirección</th><th class="r">Compras</th><th class="r">Saldo</th></tr>
-    ${list.map(c => `<tr data-c="${c.id}"><td><b>${esc(c.nombre || '—')}</b>${c.nota ? `<br><small class="muted">${esc(c.nota)}</small>` : ''}</td><td class="hide-m">${esc(c.tel || '')}</td><td class="muted hide-m">${esc(c.dir || '')}</td><td class="r">${stats[c.id]?.n || ''}</td><td class="r ${(saldo[c.id] || 0) > 0 ? 'bad' : ''}">${saldo[c.id] ? money(saldo[c.id]) : ''}</td></tr>`).join('') || `<tr><td colspan="5">${empty('Sin clientes', 'Se cargan solos al tomar pedidos de delivery o teléfono.')}</td></tr>`}</table></div></div>`;
+  const now = Date.now();
+  const segOf = c => { const s = stats[c.id] || { n: 0, last: 0 }; if (s.n && now - s.last > 60 * DIA) return 'dormido'; if (s.n >= 5) return 'fiel'; if (s.n >= 2) return 'regular'; if (now - (c.alta || 0) < 30 * DIA) return 'nuevo'; return ''; };
+  const cnt = k => cl.filter(c => segOf(c) === k).length;
+  const t = cliQ.toLowerCase();
+  const list = cl.filter(c => (!t || [c.nombre, c.tel, c.dir].join(' ').toLowerCase().includes(t)) && (!cliSeg || segOf(c) === cliSeg)).sort((a, b) => (saldo[b.id] || 0) - (saldo[a.id] || 0) || (a.nombre || '').localeCompare(b.nombre || '')).slice(0, 300);
+  const deben = cl.filter(c => (saldo[c.id] || 0) > 0);
+  if (cliSel && cliSel !== 'new' && !DB.get('clientes', cliSel)) { cliSel = null; cliEdit = null; }
+  const K = (k, label, tip) => `<div class="kk ${cliSeg === k ? 'on' : ''}" data-seg="${k}" title="${tip}"><small>${label}</small><b>${cnt(k)}</b></div>`;
+  el.innerHTML = `<div class="page full">${tabs([['lista', 'Clientes'], ['camp', 'Campañas']], cliTab)}<div class="md ${cliSel ? 'has-sel' : ''}"><div class="md-l">
+    <div class="bar tight"><div><h2>Clientes</h2></div><div class="quick"><button class="btn" id="csv">Exportar</button><button class="btn" id="imp">Importar</button><button class="btn pri" id="nuevo">+ Nuevo cliente</button></div></div>
+    <div class="filters"><div class="sbox"><input id="q" placeholder="Buscar por nombre, teléfono o dirección…" value="${esc(cliQ)}" autocomplete="off"></div>${cliSeg ? '<button class="btn sm" id="noseg">Quitar filtro ✕</button>' : ''}</div>
+    <div class="kstrip kfilter">${K('nuevo', 'Nuevos', 'Se sumaron en los últimos 30 días')}${K('regular', 'Regulares', '2 a 4 compras')}${K('fiel', 'Fieles', '5 compras o más')}${K('dormido', 'Dormidos', 'Sin comprar hace más de 60 días')}<div><small>Con saldo deudor</small><b class="${deben.length ? 'bad' : ''}">${deben.length}</b></div></div>
+    <div class="tbl-wrap"><table class="tbl click"><thead><tr><th>Nombre</th><th class="hide-m">Teléfono</th><th class="hide-m">Última compra</th><th class="r hide-m">Compras</th><th class="r hide-m">Total gastado</th><th class="r">Saldo</th></tr></thead><tbody>
+    ${list.map(c => { const s = stats[c.id]; return `<tr data-c="${c.id}" class="${cliSel === c.id ? 'sel' : ''}"><td><b>${esc(c.nombre || '—')}</b>${c.nota ? `<span class="sub">${esc(c.nota)}</span>` : ''}</td><td class="hide-m">${esc(c.tel || '')}</td><td class="hide-m muted">${s && s.last ? fecha(s.last) : '–'}</td><td class="r hide-m">${s?.n || ''}</td><td class="r hide-m">${s?.t ? money(s.t) : ''}</td><td class="r ${(saldo[c.id] || 0) > 0 ? 'bad' : ''}">${saldo[c.id] ? money(saldo[c.id]) : ''}</td></tr>`; }).join('') || `<tr><td colspan="6">${empty('Sin clientes', 'Se cargan solos al tomar pedidos de delivery o teléfono')}</td></tr>`}</tbody></table></div></div>
+    <aside class="side" id="side"></aside></div></div>`;
   const q = $('#q'); q.oninput = () => { cliQ = q.value; clearTimeout(q._t); q._t = setTimeout(() => { render(); const n = $('#q'); n && (n.focus(), n.setSelectionRange(n.value.length, n.value.length)); }, 250); };
-  $('#nuevo').onclick = () => editCliente({});
+  $('#nuevo').onclick = () => { cliSel = 'new'; cliEdit = { nombre: '', tel: '', dir: '', email: '', cuit: '', nota: '' }; render(); };
   $('#imp').onclick = () => importClientes();
+  $('#noseg') && ($('#noseg').onclick = () => { cliSeg = ''; render(); });
+  $$('[data-seg]', el).forEach(k => k.onclick = () => { cliSeg = cliSeg === k.dataset.seg ? '' : k.dataset.seg; render(); });
   $$('[data-tab]', el).forEach(b => b.onclick = () => { cliTab = b.dataset.tab; render(); });
-  $$('[data-c]', el).forEach(r => r.onclick = () => verCliente(DB.get('clientes', r.dataset.c)));
+  $$('[data-c]', el).forEach(r => r.onclick = () => { cliSel = r.dataset.c; cliEdit = null; render(); });
   $('#csv').onclick = () => csv([['Nombre', 'Teléfono', 'Dirección', 'Saldo', 'Notas']].concat(cl.map(c => [c.nombre, c.tel, c.dir, saldo[c.id] || 0, c.nota || ''])), 'clientes');
+  drawCliSide($('#side', el), stats, saldo, segOf);
 };
+function drawCliSide(side, stats, saldoMap, segOf) {
+  if (!cliSel) { side.innerHTML = `<div class="side-empty"><b>Elegí un cliente para ver más detalles</b><button class="btn pri" id="nuevo2">+ Nuevo cliente</button></div>`; $('#nuevo2', side).onclick = () => { cliSel = 'new'; cliEdit = { nombre: '', tel: '', dir: '', email: '', cuit: '', nota: '' }; render(); }; return; }
+  const c = cliSel === 'new' ? null : DB.get('clientes', cliSel);
+  if (cliEdit) {
+    const d = cliEdit;
+    side.innerHTML = `<div class="side-h"><span>${c ? 'Editar cliente' : 'Nuevo cliente'}</span><button class="side-x" id="sx">×</button></div><div class="side-b">
+      ${[['nombre', 'Nombre', 'text', true], ['tel', 'Teléfono', 'tel'], ['email', 'Email', 'email'], ['cuit', 'CUIT / DNI', 'text'], ['dir', 'Dirección', 'text']].map(([k, l, ty, req]) => `<div class="frow"><label>${l}${req ? ' <span class="req">*</span>' : ''}</label><input data-k="${k}" type="${ty}" value="${esc(d[k] || '')}" autocomplete="off"></div>`).join('')}
+      <div class="frow"><label>Notas</label><textarea data-k="nota" rows="3" placeholder="Alergias, preferencias…">${esc(d.nota || '')}</textarea></div></div>
+      <div class="side-f"><button class="btn ghost" id="cancel">Cancelar</button><button class="btn pri" id="save">${c ? 'Guardar' : 'Crear'}</button></div>`;
+    $$('[data-k]', side).forEach(i => i.oninput = () => d[i.dataset.k] = i.value);
+    $('#sx', side).onclick = $('#cancel', side).onclick = () => { cliEdit = null; if (!c) cliSel = null; render(); };
+    $('#save', side).onclick = () => {
+      if (!(d.nombre || '').trim() && !(d.tel || '').trim()) return toast('Poné al menos nombre o teléfono', 1);
+      const r = DB.put('clientes', { ...(c || {}), nombre: d.nombre.trim(), tel: d.tel.trim(), email: d.email.trim(), cuit: d.cuit.trim(), dir: d.dir.trim(), nota: d.nota.trim(), alta: c?.alta || Date.now() });
+      cliSel = (r && r.id) || cliSel; cliEdit = null; toast('Guardado'); render();
+    };
+    return;
+  }
+  const mv = DB.list('ctamov').filter(m => m.cli === c.id).sort((a, b) => b.t - a.t);
+  const saldo = sum(mv, m => m.monto), s = stats[c.id] || { n: 0, t: 0, last: 0 };
+  const os = DB.list('orders').filter(o => o.cliente?.id === c.id && o.estado === 'cerrada').sort((a, b) => b.creado - a.creado);
+  const seg = segOf(c), segN = { nuevo: 'Nuevo', regular: 'Regular', fiel: 'Fiel', dormido: 'Dormido' }[seg];
+  const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v || '<i class="muted">–</i>'}</b></div>`;
+  const wa = c.tel ? `https://wa.me/${c.tel.replace(/\D/g, '').replace(/^(?!54)/, '549')}` : '';
+  side.innerHTML = `<div class="side-h"><span>${esc(c.nombre || '—')}</span>${segN ? `<span class="pill">${segN}</span>` : ''}<button class="side-x" id="sx">×</button></div><div class="side-b">
+    ${kv('Nombre', esc(c.nombre))}${kv('Email', esc(c.email))}${kv('Teléfono', c.tel ? `${esc(c.tel)} <a class="link" target="_blank" rel="noopener" href="${wa}">WhatsApp</a>` : '')}${kv('CUIT / DNI', esc(c.cuit))}${kv('Dirección', esc(c.dir))}${kv('Notas', esc(c.nota))}
+    <div class="fsec"><span>Actividad de compra</span></div>
+    ${kv('Cant. de compras', s.n || '0')}${kv('Ticket promedio', s.n ? money(s.t / s.n) : '')}${kv('Total gastado', s.t ? money(s.t) : '')}${kv('Última compra', s.last ? fecha(s.last) : '')}
+    <div class="fsec"><span>Cuenta corriente</span></div>
+    ${kv('Saldo', `<span class="${saldo > 0 ? 'bad' : ''}">${money(saldo)}</span>`)}
+    ${mv.length ? `<table class="tbl plain">${mv.slice(0, 6).map(m => `<tr><td>${fecha(m.t)}</td><td>${esc(m.ref || m.nota || '')}</td><td class="r ${m.monto > 0 ? 'bad' : 'ok'}">${m.monto > 0 ? '+' : ''}${money(m.monto)}</td></tr>`).join('')}</table>` : ''}
+    ${os.length ? `<div class="fsec"><span>Últimos pedidos</span></div><table class="tbl plain">${os.slice(0, 5).map(o => `<tr><td>${fecha(o.creado)}</td><td>${esc(o.items.map(i => i.q + ' ' + i.n).join(', ').slice(0, 44))}</td><td class="r">${money(orderCalc(o).total)}</td></tr>`).join('')}</table>` : ''}</div>
+    <div class="side-f"><span class="grow">${can('anular') ? '<button class="btn ghost danger-t" id="del">Borrar</button>' : ''}<button class="btn ghost" id="cargo">Cargo manual</button>${saldo > 0 && can('cobrar') ? '<button class="btn ok" id="pg">Registrar pago</button>' : ''}</span><button class="btn pri" id="ed">Editar</button></div>`;
+  $('#sx', side).onclick = () => { cliSel = null; render(); };
+  $('#ed', side).onclick = () => { cliEdit = { nombre: c.nombre || '', tel: c.tel || '', dir: c.dir || '', email: c.email || '', cuit: c.cuit || '', nota: c.nota || '' }; render(); };
+  $('#del', side) && ($('#del', side).onclick = () => confirmBox('¿Borrar a ' + (c.nombre || 'este cliente') + '? Sus pedidos anteriores no se borran.', () => { DB.del('clientes', c.id); cliSel = null; render(); }, 'Borrar'));
+  $('#pg', side) && ($('#pg', side).onclick = () => ask('Pago de ' + c.nombre, [{ name: 'monto', label: 'Monto', type: 'number', value: saldo }, { name: 'medio', label: 'Medio', type: 'select', options: settings().medios.filter(x => x !== 'Cuenta corriente') }], v => {
+    if (!+v.monto) return false;
+    DB.put('ctamov', { cli: c.id, t: Date.now(), monto: -(+v.monto), ref: 'Pago ' + v.medio, por: ME.name });
+    const caja = openCash();
+    if (caja && /efectivo/i.test(v.medio)) DB.put('moves', { cajaId: caja.id, tipo: 'ingreso', monto: +v.monto, concepto: 'Cobro cta cte ' + c.nombre, t: Date.now(), por: ME.name });
+    toast('Pago registrado');
+  }));
+  $('#cargo', side).onclick = () => ask('Cargo / ajuste a ' + c.nombre, [{ name: 'monto', label: 'Monto (+ suma deuda, − descuenta)', type: 'number' }, { name: 'nota', label: 'Concepto' }], v => { if (!+v.monto) return false; DB.put('ctamov', { cli: c.id, t: Date.now(), monto: +v.monto, nota: v.nota, por: ME.name }); });
+}
 /* importar clientes: pegar tabla -> vista previa -> aplicar (los datos se cargan solo desde esta pantalla) */
 const telKey = t => String(t || '').replace(/\D/g, '').slice(-8);
 function planClientes(rows) {
@@ -107,31 +161,6 @@ function campanas(el, cl, stats, saldo) {
   $('#ccsv', el).onclick = () => csv([['Nombre', 'Teléfono', 'Compras', 'Mensaje']].concat(lista.map(c => [c.nombre, c.tel, stats[c.id]?.n || 0, texto(c)])), 'campana-' + campSeg);
   $$('[data-wa]', el).forEach(a => a.addEventListener('click', () => { hechos.add(a.dataset.wa); local.set('campHechos_' + campSeg, [...hechos]); setTimeout(() => { a.textContent = 'Enviado'; a.classList.remove('ok'); a.classList.add('ghost'); a.closest('tr').classList.add('done'); }, 50); }));
 }
-function editCliente(c) {
-  ask(c.id ? 'Editar cliente' : 'Nuevo cliente', [{ name: 'nombre', label: 'Nombre', value: c.nombre || '' }, { name: 'tel', label: 'Teléfono', type: 'tel', value: c.tel || '' }, { name: 'dir', label: 'Dirección', value: c.dir || '' }, { name: 'email', label: 'Email', type: 'email', value: c.email || '' }, { name: 'cuit', label: 'CUIT/DNI (para facturar)', value: c.cuit || '' }, { name: 'nota', label: 'Notas (alergias, preferencias…)', value: c.nota || '' }],
-    v => { if (!v.nombre.trim() && !v.tel.trim()) return false; DB.put('clientes', { ...c, ...v, alta: c.alta || Date.now() }); });
-}
-function verCliente(c) {
-  const mv = DB.list('ctamov').filter(m => m.cli === c.id).sort((a, b) => b.t - a.t);
-  const saldo = sum(mv, m => m.monto);
-  const os = DB.list('orders').filter(o => o.cliente?.id === c.id && o.estado === 'cerrada').sort((a, b) => b.creado - a.creado);
-  modal(`<h3>${esc(c.nombre)}</h3><p class="muted">${esc(c.tel || '')} ${c.dir ? '· ' + esc(c.dir) : ''} ${c.email ? '· ' + esc(c.email) : ''}</p>${c.nota ? `<p class="nota">${esc(c.nota)}</p>` : ''}
-    <div class="kpis"><div class="kpi"><small>Saldo cuenta corriente</small><b class="${saldo > 0 ? 'bad' : ''}">${money(saldo)}</b></div><div class="kpi"><small>Compras recientes</small><b>${os.length}</b><span class="muted">${money(sum(os, o => orderCalc(o).total))}</span></div></div>
-    ${mv.length ? `<h4>Cuenta corriente</h4><table class="tbl plain">${mv.slice(0, 15).map(m => `<tr><td>${fecha(m.t)}</td><td>${esc(m.ref || m.nota || '')}</td><td class="r ${m.monto > 0 ? 'bad' : 'ok'}">${m.monto > 0 ? '+' : ''}${money(m.monto)}</td></tr>`).join('')}</table>` : ''}
-    ${os.length ? `<h4>Últimos pedidos</h4><table class="tbl plain">${os.slice(0, 8).map(o => `<tr><td>${fecha(o.creado)}</td><td>${esc(o.items.map(i => i.q + ' ' + i.n).join(', ').slice(0, 60))}</td><td class="r">${money(orderCalc(o).total)}</td></tr>`).join('')}</table>` : ''}
-    <div class="btns"><button class="btn ghost" id="ed">Editar</button>${saldo > 0 && can('cobrar') ? '<button class="btn ok" id="pg">Registrar pago</button>' : ''}<button class="btn ghost" id="cargo">Cargo manual</button>${c.tel ? `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${c.tel.replace(/\D/g, '').replace(/^(?!54)/, '549')}">WhatsApp</a>` : ''}<button class="btn ghost" data-close>Cerrar</button></div>`, (m, close) => {
-    $('#ed', m).onclick = () => { close(); editCliente(c); };
-    $('#pg', m) && ($('#pg', m).onclick = () => { close(); ask('Pago de ' + c.nombre, [{ name: 'monto', label: 'Monto', type: 'number', value: saldo }, { name: 'medio', label: 'Medio', type: 'select', options: settings().medios.filter(x => x !== 'Cuenta corriente') }], v => {
-      if (!+v.monto) return false;
-      DB.put('ctamov', { cli: c.id, t: Date.now(), monto: -(+v.monto), ref: 'Pago ' + v.medio, por: ME.name });
-      const caja = openCash();
-      if (caja && /efectivo/i.test(v.medio)) DB.put('moves', { cajaId: caja.id, tipo: 'ingreso', monto: +v.monto, concepto: 'Cobro cta cte ' + c.nombre, t: Date.now(), por: ME.name });
-      toast('Pago registrado');
-    }); });
-    $('#cargo', m).onclick = () => { close(); ask('Cargo / ajuste a ' + c.nombre, [{ name: 'monto', label: 'Monto (+ suma deuda, − descuenta)', type: 'number' }, { name: 'nota', label: 'Concepto' }], v => { if (!+v.monto) return false; DB.put('ctamov', { cli: c.id, t: Date.now(), monto: +v.monto, nota: v.nota, por: ME.name }); }); };
-  }, true);
-}
-
 /* ───────── reservas ───────── */
 let resDia = null;
 VIEWFN.reservas = el => {

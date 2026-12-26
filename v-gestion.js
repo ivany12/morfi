@@ -99,7 +99,12 @@ VIEWFN.reportes = el => {
   const all = between('orders', 'creado', repD1, repD2, () => route.v === 'reportes' && render());
   const gs = between('gastos', 't', repD1, repD2, () => route.v === 'reportes' && render());
   const cs = between('compras', 't', repD1, repD2, () => route.v === 'reportes' && render());
-  if (!all || !gs || !cs) { el.innerHTML = '<div class="page"><p class="muted">Cargando…</p></div>'; return; }
+  const spanD = Math.round((dayStart(repD2) - dayStart(repD1)) / 86400000) + 1;
+  const pD2 = dayKey(dayStart(repD1) - 86400000), pD1 = dayKey(dayStart(repD1) - spanD * 86400000);
+  const prevAll = between('orders', 'creado', pD1, pD2, () => route.v === 'reportes' && render());
+  if (!all || !gs || !cs || !prevAll) { el.innerHTML = '<div class="page"><p class="muted">Cargando…</p></div>'; return; }
+  const pOs = prevAll.filter(o => o.estado === 'cerrada'), pTot = sum(pOs, o => orderCalc(o).total), pDesc = sum(pOs, o => orderCalc(o).desc);
+  const delta = (a, b, inv) => { if (!b) return '<span class="dl muted">sin datos del período anterior</span>'; const pc = (a - b) / b * 100, good = inv ? pc <= 0 : pc >= 0; return `<span class="dl ${Math.abs(pc) < 0.05 ? 'muted' : good ? 'ok' : 'bad'}">${pc >= 0 ? '↑' : '↓'} ${Math.abs(pc).toLocaleString('es-AR', { maximumFractionDigits: 1 })}% vs. período anterior</span>`; };
   const os = all.filter(o => o.estado === 'cerrada');
   const anul = all.filter(o => o.estado === 'anulada' && o.items.length);
   const tot = sum(os, o => orderCalc(o).total);
@@ -124,8 +129,8 @@ VIEWFN.reportes = el => {
   const pax = sum(os.filter(o => o.tipo === 'mesa'), o => o.pax || 0);
   const rng = [['hoy', 'Hoy', 0, 0], ['7', '7 días', 6, 0], ['30', '30 días', 29, 0], ['mes', 'Este mes']];
   el.innerHTML = `<div class="page"><div class="bar"><div><h2>Reportes</h2></div><div class="quick">${rng.map(r => `<button class="chip" data-rng="${r[0]}">${r[1]}</button>`).join('')}<input type="date" id="d1" value="${repD1}"><input type="date" id="d2" value="${repD2}"></div></div>
-    <div class="kpis"><div class="kpi"><small>Vendido</small><b>${money(tot)}</b></div><div class="kpi"><small>Ventas</small><b>${os.length}</b></div><div class="kpi"><small>Ticket promedio</small><b>${money(os.length ? tot / os.length : 0)}</b></div>
-    <div class="kpi"><small>Por persona (salón)</small><b>${money(pax ? sum(os.filter(o => o.tipo === 'mesa'), o => orderCalc(o).total) / pax : 0)}</b></div><div class="kpi"><small>Descuentos</small><b>${money(desc)}</b></div><div class="kpi"><small>Anulaciones</small><b>${anul.length}</b><span class="muted">${money(sum(anul, o => orderCalc(o).sub))}</span></div></div>
+    <div class="kpis"><div class="kpi"><small>Vendido</small><b>${money(tot)}</b>${delta(tot, pTot)}</div><div class="kpi"><small>Ventas</small><b>${os.length}</b>${delta(os.length, pOs.length)}</div><div class="kpi"><small>Ticket promedio</small><b>${money(os.length ? tot / os.length : 0)}</b>${delta(os.length ? tot / os.length : 0, pOs.length ? pTot / pOs.length : 0)}</div>
+    <div class="kpi"><small>Por persona (salón)</small><b>${money(pax ? sum(os.filter(o => o.tipo === 'mesa'), o => orderCalc(o).total) / pax : 0)}</b></div><div class="kpi"><small>Descuentos</small><b>${money(desc)}</b>${delta(desc, pDesc, true)}</div><div class="kpi"><small>Anulaciones</small><b>${anul.length}</b><span class="muted">${money(sum(anul, o => orderCalc(o).sub))}</span></div></div>
     ${tabs([['ventas', 'Ventas'], ['productos', 'Productos'], ['resultado', 'Resultado'], ['equipo', 'Equipo']], repTab)}
     <div id="rep"></div></div>`;
   const R = $('#rep', el);

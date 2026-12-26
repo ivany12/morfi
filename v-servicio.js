@@ -317,14 +317,14 @@ function acceptOnline(i) {
 }
 
 /* ───────── pantalla de pedido / mesa ───────── */
-let catSel = null, mobTab = 'carta', lastOrder = null;
+let catSel = null, mobTab = 'carta', lastOrder = null, ordQ = '';
 VIEWFN.orden = el => {
   const o = DB.get('orders', route.id);
   if (!o) { el.innerHTML = empty('Este pedido ya no existe'); return; }
   const s = settings();
   const cats = DB.list('cats').sort((a, b) => a.pos - b.pos);
   const prods = DB.list('prods').filter(p => p.active !== false).sort((a, b) => a.pos - b.pos);
-  if (lastOrder !== o.id) { lastOrder = o.id; catSel = null; mobTab = 'carta'; }
+  if (lastOrder !== o.id) { lastOrder = o.id; catSel = null; mobTab = 'carta'; ordQ = ''; }
   const fav = prods.filter(p => p.fav);
   if (!catSel || (catSel !== 'fav' && !cats.find(c => c.id === catSel))) catSel = fav.length ? 'fav' : cats[0]?.id;
   const c = orderCalc(o), closed = o.estado !== 'abierta';
@@ -385,8 +385,8 @@ VIEWFN.orden = el => {
     grid.innerHTML = l.map(p => { const pr = promoFor(p); return `<button class="prod ${sinStock(p) ? 'out' : ''}" data-p="${p.id}">${p.img ? `<img src="${esc(p.img)}" alt="" loading="lazy">` : ''}<b>${esc(p.name)}</b><span>${money(p.price)}${pr ? ` <i class="promo">−${pr.pct}%</i>` : ''}</span>${sinStock(p) ? '<em>sin stock</em>' : ''}</button>`; }).join('') || '<p class="muted">Sin resultados</p>';
     $$('.prod', grid).forEach(b => b.onclick = () => addProduct(DB.get('prods', b.dataset.p)));
   };
-  q.oninput = drawProds;
-  $$('[data-cat]', el).forEach(b => b.onclick = () => { catSel = b.dataset.cat; q.value = ''; $$('[data-cat]', el).forEach(x => x.classList.toggle('on', x === b)); drawProds(); });
+  q.value = ordQ; q.oninput = () => { ordQ = q.value; drawProds(); };
+  $$('[data-cat]', el).forEach(b => b.onclick = () => { catSel = b.dataset.cat; q.value = ''; ordQ = ''; $$('[data-cat]', el).forEach(x => x.classList.toggle('on', x === b)); drawProds(); });
   drawProds();
 
   const addProduct = p => {

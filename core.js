@@ -270,8 +270,9 @@ function toast(msg, bad) {
 }
 function modal(html, onMount, wide) {
   const w = document.createElement('div');
-  w.className = 'modal-bg';
-  w.innerHTML = `<div class="modal ${wide ? 'wide' : ''}" role="dialog">${html}</div>`;
+  w.className = 'modal-bg' + (wide === 'panel' ? ' panel' : '');
+  w.innerHTML = `<div class="modal ${wide === true ? 'wide' : ''}" role="dialog">${html}</div>`;
+  if (wide === 'panel') $$('.modal-bg.panel').forEach(x => x.remove()); // un solo panel lateral a la vez
   w.addEventListener('click', e => { if (e.target === w || e.target.closest('[data-close]')) w.remove(); });
   document.body.appendChild(w);
   onMount && onMount(w.firstElementChild, () => w.remove());
@@ -290,7 +291,7 @@ function ask(title, fields, onOk, okText = 'Guardar', extra = '') {
     (m, close) => {
       const f = $('form', m); const first = $('input:not([type=hidden]),select,textarea', f); first && setTimeout(() => first.focus(), 30);
       f.onsubmit = e => { e.preventDefault(); const v = Object.fromEntries(new FormData(f)); if (onOk(v, m) !== false) close(); };
-    });
+    }, fields.length >= 3 ? 'panel' : false);
 }
 function confirmBox(msg, onYes, yes = 'Sí') {
   modal(`<h3>${esc(msg)}</h3><div class="btns"><button class="btn ghost" data-close>No</button><button class="btn danger" id="cf-y">${esc(yes)}</button></div>`,
@@ -339,9 +340,9 @@ function render(soft) {
   if (!allowed.includes(route.v)) return go(allowed[0]);
   shell(VIEWFN[route.v], soft);
 }
-const PRIMARY = ['inicio', 'salon', 'pedidos', 'cocina', 'reservas', 'caja', 'ventas'];
 const logoHTML = (s, big) => /shivo/i.test(s.local || '') ? `<a class="logo${big ? ' big' : ''}" href="#">SHIVO'S</a>` : `<a class="logo plain${big ? ' big' : ''}" href="#">${esc(s.local || 'Gestión')}</a>`;
 function closeMenu() { $$('.menu-pop').forEach(m => m.remove()); }
+const NAV_ORDER = ['salon', 'pedidos', 'cocina', 'caja', 'ventas', 'productos', 'clientes', 'compras', 'stock', 'reservas', 'reportes', 'personal', 'ajustes', 'inicio'];
 function shell(view, soft) {
   const ae = document.activeElement;
   if (soft && ae && ae.matches('input,textarea,select') && ae.closest('.main')) return; // no pisar mientras escriben
@@ -354,22 +355,18 @@ function shell(view, soft) {
   const res = DB.list('reservas').filter(r => r.fecha === dayKey(Date.now()) && ['pendiente', 'confirmada'].includes(r.estado)).length;
   const badge = { cocina: kdsN, pedidos: inN, reservas: res };
   const allowed = roleDef(ME.role).views, cur = route.v === 'orden' ? 'salon' : route.v;
-  const prim = allowed.filter(v => PRIMARY.includes(v)), more = allowed.filter(v => !PRIMARY.includes(v));
-  const tab = v => `<a href="#${v}" class="${cur === v ? 'on' : ''}">${VIEWS[v][0]}${badge[v] ? `<b class="badge ${v === 'pedidos' ? 'hot' : ''}">${badge[v]}</b>` : ''}</a>`;
+  const order = NAV_ORDER.filter(v => allowed.includes(v)).concat(allowed.filter(v => !NAV_ORDER.includes(v)));
+  const tab = v => `<a href="#${v}" class="${cur === v ? 'on' : ''}" title="${esc(VIEWS[v][0])}">${icon(VIEWS[v][1], 22)}<span>${esc(VIEWS[v][0])}</span>${badge[v] ? `<b class="badge ${v === 'pedidos' ? 'hot' : ''}">${badge[v]}</b>` : ''}</a>`;
   const caja = openCash();
-  app.innerHTML = `<header class="top">${logoHTML(s)}<nav class="tnav">${prim.map(tab).join('')}${more.length ? `<button class="tab ${more.includes(cur) ? 'on' : ''}" id="more">${more.includes(cur) ? VIEWS[cur][0] : 'Gestión'} <i class="car"></i></button>` : ''}</nav>
+  app.innerHTML = `<header class="top">${logoHTML(s)}<nav class="tnav">${order.map(tab).join('')}</nav>
     <div class="tright">${allowed.includes('caja') ? `<a class="cajast ${caja ? 'on' : ''}" href="#caja"><i></i><span>${caja ? 'Caja abierta' : 'Caja cerrada'}</span></a>` : ''}<span class="clock" id="clk">${hhmm(Date.now())}</span>
     <button class="me" id="me"><span class="av">${esc((ME.name || '?')[0])}</span><span><b>${esc(ME.name)}</b><small>${roleDef(ME.role).name}</small></span></button></div></header><main class="main"></main>`;
   $('#me').onclick = () => confirmBox('¿Cerrar sesión de ' + ME.name + '?', () => { ME = null; sessionStorage.removeItem('morfi_me'); render(); }, 'Salir');
-  const mb = $('#more');
-  if (mb) mb.onclick = e => {
-    e.stopPropagation(); const had = $('.menu-pop'); closeMenu(); if (had) return;
-    const r = mb.getBoundingClientRect(), m = document.createElement('div');
-    m.className = 'menu-pop'; m.style.left = Math.max(0, Math.min(r.left, innerWidth - 210)) + 'px'; m.style.top = r.bottom + 'px';
-    m.innerHTML = more.map(v => `<a href="#${v}" class="${cur === v ? 'on' : ''}">${VIEWS[v][0]}</a>`).join('');
-    document.body.appendChild(m); setTimeout(() => document.addEventListener('click', closeMenu, { once: true }), 0);
-  };
   view($('.main'));
+  // las pestañas de cada sección van en una barra oscura pegada arriba (como el resto de los sistemas de gestión)
+  const sg = $('.main .page > .seg'); const first = sg && sg.querySelector('button');
+  if (sg && first && first.hasAttribute('data-tab') && !sg.classList.contains('sm') && !sg.classList.contains('in')) { sg.classList.add('subbar'); $('.main').prepend(sg); }
+  $$('.tbl').forEach(t => { const f = t.rows[0]; if (f && f.cells[0] && f.cells[0].tagName === 'TH' && f.parentElement.tagName !== 'THEAD') { const th = document.createElement('thead'); th.appendChild(f); t.insertBefore(th, t.firstChild); } });
   if (y) $('.main').scrollTop = y;
 }
 setInterval(() => { const c = $('#clk'); if (c) c.textContent = hhmm(Date.now()); }, 20000);
