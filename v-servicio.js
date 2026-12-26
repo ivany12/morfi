@@ -324,14 +324,14 @@ VIEWFN.orden = el => {
   if (!o) { el.innerHTML = empty('Este pedido ya no existe'); return; }
   const s = settings();
   const cats = DB.list('cats').sort((a, b) => a.pos - b.pos);
-  const prods = DB.list('prods').filter(p => p.active !== false).sort((a, b) => a.pos - b.pos);
+  const prods = DB.list('prods').filter(p => p.active !== false && p.sellAlone !== false).sort((a, b) => a.pos - b.pos);
   if (lastOrder !== o.id) { lastOrder = o.id; catSel = null; mobTab = 'carta'; ordQ = ''; }
   const fav = prods.filter(p => p.fav);
   if (!catSel || (catSel !== 'fav' && !cats.find(c => c.id === catSel))) catSel = fav.length ? 'fav' : cats[0]?.id;
   const c = orderCalc(o), closed = o.estado !== 'abierta';
   const pend = o.items.filter(i => !i.sent).length;
   const stockMap = Object.fromEntries(DB.list('insumos').map(i => [i.id, i]));
-  const sinStock = p => (p.receta || []).some(r => stockMap[r.ins] && stockMap[r.ins].controlar && (stockMap[r.ins].stock || 0) < r.qty);
+  const sinStock = p => (p.receta || []).some(r => stockMap[r.ins] && stockMap[r.ins].controlar && (stockMap[r.ins].stock || 0) < recQty(r));
   el.innerHTML = `<div class="order ${mobTab === 'ticket' ? 'show-ticket' : ''}">
     <section class="carta">
       <div class="bar tight"><button class="btn ghost sm" id="back">← Volver</button><h2>${esc(orderLabel(o))}</h2></div>

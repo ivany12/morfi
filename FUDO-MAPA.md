@@ -72,3 +72,9 @@ Se copió a la base privada de Morfi (no al repo): carta y precios (63 precios a
 - Los clientes con descuento en Fudo (7) quedan con una nota "Descuento en Fudo: X%". Las cuentas corrientes de Fudo estaban todas en $0.
 - No se copiaron: el historial de ventas (la pantalla de Ventas de Fudo no abre en la sesión de Claude), las recetas de cada producto ni el contenido de los grupos de modificadores (Fudo solo los referencia por id), ni usuarios/PIN.
 - Medios de pago: los de Fudo (Efectivo, Qr, Transferencia, Online Rappi, Online Pedidos Ya, Efectivo Pedidos Ya, Tarjeta) ya están cubiertos por los de Morfi. Propina sugerida: 10 %, igual que Fudo.
+
+## Pantallas copiadas de Fudo (26/12)
+- **Productos**: barra oscura de categorías a la izquierda (con cantidad), tabla Cód. / Producto / Costo / Margen $ / Margen % / Markup % / Precio / ★, "Ordenar productos", "Modificar precios", "Cargar menú". Al tocar un producto se abre la ficha completa ("Producto: …"): Detalles (nombre, categoría, precio, costo calculado, área de impresión, código, activo), Venta (vender solo, tienda online/QR, favorito, precio libre, descripción), Receta (cant. neta, merma %, cant. bruta, costo, total) y Grupos modificadores (mín/máx + opciones con precio e ingrediente que descuenta).
+- **Grupos modificadores**: tabla (nombre, productos, mín, máx) + detalle a la derecha.
+- **Stock**: Control de stock (dos columnas Productos/Ingredientes con barra de estado y "disponibles", filtros por proveedor/categorías/estado, detalle a la derecha) y Movimientos de stock (fecha, evento, tipo, nombre, stock anterior/actual, diferencia, exportar CSV).
+- Merma: la cantidad bruta (neta / (1 − merma)) es la que cuesta y descuenta stock.

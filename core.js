@@ -169,7 +169,9 @@ function nextNum() {
 const newOrder = data => DB.put('orders', { num: nextNum(), estado: 'abierta', items: [], pagos: [], creado: Date.now(), por: ME ? ME.name : 'Online', ...data });
 const orderLabel = o => o.tipo === 'mesa' ? 'Mesa ' + o.mesa : (o.canal || 'Pedido') + ' #' + o.num + (o.cliente && o.cliente.nombre ? ' · ' + o.cliente.nombre : '');
 const openCash = () => DB.list('cash').find(c => !c.cerrada);
-const prodCost = p => sum(p.receta || [], r => { const i = DB.get('insumos', r.ins); return i ? i.costo * r.qty : 0; });
+// cantidad bruta de un ingrediente en una receta: la neta más la merma (ej: 100 g con 10 % de merma → 111,1 g)
+const recQty = r => (+r.merma > 0 && +r.merma < 100) ? r.qty / (1 - r.merma / 100) : r.qty;
+const prodCost = p => sum(p.receta || [], r => { const i = DB.get('insumos', r.ins); return i ? i.costo * recQty(r) : 0; });
 
 // cierre definitivo: descuenta stock por receta y registra cuenta corriente
 function finalizeOrder(o) {
@@ -179,7 +181,7 @@ function finalizeOrder(o) {
   DB.put('orders', fin);
   const uso = {};
   fin.items.forEach(it => {
-    const p = DB.get('prods', it.pid); (p?.receta || []).forEach(r => uso[r.ins] = (uso[r.ins] || 0) + r.qty * it.q);
+    const p = DB.get('prods', it.pid); (p?.receta || []).forEach(r => uso[r.ins] = (uso[r.ins] || 0) + recQty(r) * it.q);
     // los extras que tienen un ingrediente asignado también descuentan (ej: Extra cheddar → 1 feta)
     (it.mods || []).forEach(m => { const o = DB.get('mods', m.g)?.opts?.find(x => x.n === m.n); if (o && o.ins) uso[o.ins] = (uso[o.ins] || 0) + (o.q || 1) * it.q; });
   });
@@ -188,12 +190,13 @@ function finalizeOrder(o) {
   if (fin.inbox) { const ib = DB.get('inbox', fin.inbox); ib && DB.put('inbox', { ...ib, estado: 'entregado' }); }
   if (fin.track && window.TRACK_API) window.TRACK_API.update(fin.track, { estado: 'entregado' }).catch(() => { });
 }
+let _stT = 0;   // marca de tiempo siempre creciente: dos movimientos en el mismo milisegundo no se desordenan en el historial
 function moveStock(ins, qty, tipo, ref, costo) {
   const i = DB.get('insumos', ins); if (!i) return;
   const patch = { ...i, stock: Math.round(((i.stock || 0) + qty) * 1000) / 1000 };
   if (costo != null && qty > 0) patch.costo = costo;
   DB.put('insumos', patch);
-  DB.put('stockmov', { ins, qty, tipo, ref: ref || '', t: Date.now(), por: ME?.name || '' });
+  DB.put('stockmov', { ins, qty, tipo, ref: ref || '', t: (_stT = Math.max(Date.now(), _stT + 1)), por: ME?.name || '' });
 }
 // promociones automáticas por día y horario (happy hour, almuerzo, etc.)
 const DIAS = ['dom', 'lun', 'mar', 'mie', 'jue', 'vie', 'sab'];
@@ -426,7 +429,7 @@ function publishMenu() {
   pubT = setTimeout(() => {
     const s = settings();
     const cats = DB.list('cats').sort((a, b) => a.pos - b.pos);
-    const prods = DB.list('prods').filter(p => p.active !== false && p.online !== false && p.price > 0).sort((a, b) => a.pos - b.pos);
+    const prods = DB.list('prods').filter(p => p.active !== false && p.online !== false && p.sellAlone !== false && p.price > 0).sort((a, b) => a.pos - b.pos);
     const mods = DB.list('mods');
     const used = new Set(prods.flatMap(p => p.mods || []));
     const menu = {
