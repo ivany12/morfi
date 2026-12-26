@@ -356,7 +356,7 @@ function shell(view, soft) {
   const badge = { cocina: kdsN, pedidos: inN, reservas: res };
   const allowed = roleDef(ME.role).views, cur = route.v === 'orden' ? 'salon' : route.v;
   const order = NAV_ORDER.filter(v => allowed.includes(v)).concat(allowed.filter(v => !NAV_ORDER.includes(v)));
-  const tab = v => `<a href="#${v}" class="${cur === v ? 'on' : ''}" title="${esc(VIEWS[v][0])}">${icon(VIEWS[v][1], 22)}<span>${esc(VIEWS[v][0])}</span>${badge[v] ? `<b class="badge ${v === 'pedidos' ? 'hot' : ''}">${badge[v]}</b>` : ''}</a>`;
+  const tab = v => `<a href="#${v}" class="${cur === v ? 'on' : ''}" title="${esc(VIEWS[v][0])}">${icon(VIEWS[v][1], 22)}<span>${esc(v === 'compras' ? 'Compras' : VIEWS[v][0])}</span>${badge[v] ? `<b class="badge ${v === 'pedidos' ? 'hot' : ''}">${badge[v]}</b>` : ''}</a>`;
   const caja = openCash();
   app.innerHTML = `<header class="top">${logoHTML(s)}<nav class="tnav">${order.map(tab).join('')}</nav>
     <div class="tright">${allowed.includes('caja') ? `<a class="cajast ${caja ? 'on' : ''}" href="#caja"><i></i><span>${caja ? 'Caja abierta' : 'Caja cerrada'}</span></a>` : ''}<span class="clock" id="clk">${hhmm(Date.now())}</span>
