@@ -318,15 +318,38 @@ function acceptOnline(i) {
 }
 
 /* ───────── pantalla de pedido / mesa ───────── */
-let catSel = null, mobTab = 'carta', lastOrder = null, ordQ = '', ordFlash = null;
-const refocusQ = () => { if (matchMedia('(pointer:fine)').matches) setTimeout(() => { const q = document.getElementById('q'); q && !document.querySelector('.modal-bg') && q.focus(); }, 30); };
+let catSel = null, mobTab = 'carta', lastOrder = null, ordQ = '', ordFlash = null, ordOpen = null, ordWant = null, mobAuto = false;
+// Opciones de un renglón del ticket (grupos modificadores). Se eligen ahí mismo, debajo del producto, sin abrir otra pantalla.
+// Cada opción se puede elegir varias veces (Happy hour = 2 cervezas, pueden ser iguales); tope del grupo = max, tope por opción = opts[].max.
+const gMax = g => g.max > 0 ? g.max : 99, gRadio = g => gMax(g) === 1, oMax = (g, o) => o.max > 0 ? Math.min(o.max, gMax(g)) : gMax(g);
+const gNeed = g => g.opts && g.opts.length ? Math.min(g.min || 0, gMax(g)) : 0;
+const itGroups = it => { const pr = DB.get('prods', it.pid); return pr ? (pr.mods || []).map(id => DB.get('mods', id)).filter(Boolean) : []; };
+const gCount = (it, g) => (it.mods || []).reduce((a, m) => a + (m.g === g.id ? 1 : 0), 0);
+const itFalta = it => itGroups(it).filter(g => gCount(it, g) < gNeed(g));
+const ordFalta = o => o.items.find(i => !i.sent && itFalta(i).length);
+const grpChip = (g, t) => {
+  const mn = gNeed(g), mx = gMax(g), cap = g.max > 0;
+  if (mn && t < mn) return ['bad', gRadio(g) ? 'Elegí una' : mn === mx ? `Elegí ${mn} (${t}/${mx})` : cap ? `Elegí de ${mn} a ${mx} (${t}/${mx})` : `Elegí al menos ${mn} (${t})`];
+  if (mn) return ['ok', gRadio(g) ? '✓' : cap ? `✓ ${t} de ${mx}` : `✓ ${t}`];
+  return ['', gRadio(g) ? 'Opcional' : t ? (cap ? `${t} de ${mx}` : `${t} elegidas`) : cap ? `Opcional · hasta ${mx}` : 'Opcional'];
+};
+const optsPanel = (it, i) => `<div class="it-opts">${itGroups(it).map(g => {
+  const t = gCount(it, g), [cls, txt] = grpChip(g, t), full = !gRadio(g) && t >= gMax(g);
+  return `<div class="og ${cls === 'bad' ? 'need' : ''}"><div class="og-h"><span>${esc(g.name)}</span><em class="st ${cls}">${txt}</em></div><div class="ochips">${g.opts.map(op => {
+    const c = (it.mods || []).filter(m => m.g === g.id && m.n === op.n).length, capd = !gRadio(g) && (full || c >= oMax(g, op));
+    return `<button type="button" class="oc ${c ? 'on' : ''} ${capd ? 'cap' : ''}" data-oc="${i}" data-g="${esc(g.id)}" data-n="${esc(op.n)}">${esc(op.n)}${op.p ? `<small>+${money(op.p)}</small>` : ''}${c && !gRadio(g) ? `<b>${c}</b>` : ''}</button>`;
+  }).join('')}</div></div>`;
+}).join('')}<input class="onote" data-note="${i}" value="${esc(it.nota || '')}" placeholder="Aclaración (ej: sin cebolla, bien cocida)" maxlength="140" autocomplete="off">
+  <div class="oacts"><button type="button" class="btn ghost danger-t sm" data-quit="${i}">Quitar</button><button type="button" class="btn pri sm" data-done="${i}">Listo</button></div></div>`;
 VIEWFN.orden = el => {
   const o = DB.get('orders', route.id);
   if (!o) { el.innerHTML = empty('Este pedido ya no existe'); return; }
   const s = settings();
   const cats = DB.list('cats').sort((a, b) => a.pos - b.pos);
   const prods = DB.list('prods').filter(p => p.active !== false && p.sellAlone !== false).sort((a, b) => a.pos - b.pos);
-  if (lastOrder !== o.id) { lastOrder = o.id; catSel = null; mobTab = 'carta'; ordQ = ''; }
+  const keepScroll = lastOrder === o.id && el.querySelector('.items') ? el.querySelector('.items').scrollTop : 0;
+  if (lastOrder !== o.id) { lastOrder = o.id; catSel = null; mobTab = 'carta'; ordQ = ''; ordOpen = ordWant; ordWant = null; mobAuto = false; }
+  else if (ordWant) { ordOpen = ordWant; ordWant = null; }
   const fav = prods.filter(p => p.fav);
   if (!catSel || (catSel !== 'fav' && !cats.find(c => c.id === catSel))) catSel = fav.length ? 'fav' : cats[0]?.id;
   const c = orderCalc(o), closed = o.estado !== 'abierta';
@@ -352,6 +375,14 @@ VIEWFN.orden = el => {
     });
     return out.sort((a, b) => b[0] - a[0] || a[1].pos - b[1].pos).map(x => x[1]);
   };
+  const lineHtml = (it, i) => {
+    const ed = !closed && !it.sent, gs = ed ? itGroups(it) : [], fal = ed ? itFalta(it) : [], isOpen = ed && ordOpen === it.id;
+    const extra = gs.some(g => !gNeed(g)) ? '＋ extra' : gs.length ? 'Cambiar' : '＋ aclaración';
+    return `<div class="it ${it.sent ? 'sent' : ''} ${isOpen ? 'open' : ''} ${fal.length ? 'bad' : ''} ${it.id === ordFlash ? 'flash' : ''}">
+        <div class="qty">${closed ? `<b>${it.q}</b>` : `<button data-q="${i}" data-d="-1" aria-label="menos">−</button><b>${it.q}</b><button data-q="${i}" data-d="1" aria-label="más">+</button>`}</div>
+        <div class="it-n" data-edit="${i}">${esc(it.n)}${modLines(it.mods).map(l => `<small class="mm"><span>${esc(modQ(l))}${l.p ? ` <i>${money(l.p * l.q)}</i>` : ''}</span>${ed && l.g !== 'promo' ? `<button type="button" class="mx" data-mx="${i}" data-g="${esc(l.g)}" data-n="${esc(l.n)}" aria-label="Sacar uno">−</button>` : ''}</small>`).join('')}${it.nota ? `<small class="nota">» ${esc(it.nota)}</small>` : ''}${fal.length ? `<span class="falta">Falta elegir: ${esc(fal.map(g => g.name).join(', '))}</span>` : ''}${ed && !isOpen && !fal.length ? `<span class="xbtn">${extra}</span>` : ''}</div>
+        <div class="it-p">${money(itemTotal(it))}${it.sent ? '<small>enviado</small>' : ''}</div>${isOpen ? optsPanel(it, i) : ''}</div>`;
+  };
   el.innerHTML = `<div class="order ${mobTab === 'ticket' ? 'show-ticket' : ''}">
     <section class="carta">
       <div class="bar tight"><button class="btn ghost sm" id="back">← Volver</button><h2>${esc(orderLabel(o))}</h2></div>
@@ -365,10 +396,7 @@ VIEWFN.orden = el => {
         ${o.cliente && (o.cliente.tel || o.cliente.dir) ? `<span class="muted">${esc(o.cliente.tel || '')} ${o.cliente.dir ? '· ' + esc(o.cliente.dir) : ''}</span>` : ''}
         ${o.cliente?.id && saldoCliente(o.cliente.id) > 0 ? `<span class="pill warn">Debe ${money(saldoCliente(o.cliente.id))}</span>` : ''}
         ${o.pagoPref ? `<span class="pill">Paga con: ${esc(o.pagoPref)}</span>` : ''}${o.nota ? `<span class="nota">» ${esc(o.nota)}</span>` : ''}</div>
-      <div class="items">${o.items.map((it, i) => `<div class="it ${it.sent ? 'sent' : ''} ${it.id === ordFlash ? 'flash' : ''}">
-        <div class="qty">${closed ? `<b>${it.q}</b>` : `<button data-q="${i}" data-d="-1" aria-label="menos">−</button><b>${it.q}</b><button data-q="${i}" data-d="1" aria-label="más">+</button>`}</div>
-        <div class="it-n" data-edit="${i}">${esc(it.n)}${modLines(it.mods).map(l => `<small class="mm">${esc(modQ(l))}${l.p ? ` <i>${money(l.p * l.q)}</i>` : ''}</small>`).join('')}${it.nota ? `<small class="nota">» ${esc(it.nota)}</small>` : ''}${closed || it.sent ? '' : '<span class="xbtn">＋ extra</span>'}</div>
-        <div class="it-p">${money(itemTotal(it))}${it.sent ? '<small>enviado</small>' : ''}</div></div>`).join('') || empty('Sin productos', 'Buscá un producto arriba o tocalo en la lista')}</div>
+      <div class="items">${o.items.map((it, i) => lineHtml(it, i)).join('') || empty('Sin productos', 'Buscá un producto arriba o tocalo en la lista')}</div>
       <div class="tot">
         ${c.desc || o.envio || o.propina ? `<div class="row"><span>Subtotal</span><span>${money(c.sub)}</span></div>` : ''}
         ${c.desc ? `<div class="row"><span>Descuento ${o.desc.tipo === '%' ? o.desc.v + '%' : ''}</span><span>−${money(c.desc)}</span></div>` : ''}
@@ -390,8 +418,9 @@ VIEWFN.orden = el => {
     <button class="mob-toggle" id="mobt">${mobTab === 'carta' ? `Ver pedido · ${sum(o.items, i => i.q)} · ${money(c.total)}` : '← Volver a la carta'}</button>
   </div>`;
 
+  { const sc = $('.items', el); if (sc) sc.scrollTop = keepScroll; }
   $('#back').onclick = () => go(o.tipo === 'mesa' ? 'salon' : 'pedidos');
-  $('#mobt').onclick = () => { mobTab = mobTab === 'carta' ? 'ticket' : 'carta'; render(); };
+  $('#mobt').onclick = () => { mobTab = mobTab === 'carta' ? 'ticket' : 'carta'; mobAuto = false; render(); };
   const save = patch => DB.put('orders', { ...DB.get('orders', o.id), ...patch });
 
   if (closed) {
@@ -427,25 +456,68 @@ VIEWFN.orden = el => {
   drawProds();
   if (!document.querySelector('.modal-bg') && (hadFocus || matchMedia('(pointer:fine)').matches)) { q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch { } }
 
+  const closePanel = () => { ordOpen = null; if (mobAuto) { mobTab = 'carta'; mobAuto = false; } };
   const addProduct = p => {
     const groups = (p.mods || []).map(id => DB.get('mods', id)).filter(Boolean);
+    const stationOf = () => p.station || settings().estaciones[0];
+    // un panel abierto que ya está completo se cierra solo cuando se suma otro producto
+    const prev = ordOpen && DB.get('orders', o.id).items.find(i => i.id === ordOpen);
+    if (prev && !itFalta(prev).length) closePanel();
     const push = (mods, nota, qty = 1, price) => {
       const cur = DB.get('orders', o.id);
       const pr = price ?? p.price;
       const promo = price == null ? promoFor(p) : null;
-      if (promo) mods = mods.concat({ g: 'promo', n: promo.nombre + ' −' + promo.pct + '%', p: -Math.round((pr + sum(mods, m => m.p)) * promo.pct / 100) });
+      if (promo) mods = mods.concat({ g: 'promo', n: promo.nombre + ' −' + promo.pct + '%', p: -Math.round((pr + sum(mods, m => m.p)) * promo.pct / 100), pct: promo.pct });
       let it = cur.items.find(i => !i.sent && i.pid === p.id && i.p === pr && JSON.stringify(i.mods) === JSON.stringify(mods) && (i.nota || '') === (nota || ''));
-      if (it) it.q += qty; else cur.items.push(it = { id: uid(), pid: p.id, n: p.name, p: pr, q: qty, mods, nota: nota || '', station: p.station || settings().estaciones[0], by: ME.name });
+      if (it) it.q += qty; else cur.items.push(it = { id: uid(), pid: p.id, n: p.name, p: pr, q: qty, mods, nota: nota || '', station: stationOf(), by: ME.name });
       ordFlash = it.id;
       DB.put('orders', cur);
       toast('+ ' + p.name + (promo ? ' · ' + promo.nombre : ''));
     };
     if (p.libre) return ask(p.name, [{ name: 'n', label: 'Descripción', value: '' }, { name: 'p', label: 'Precio', type: 'number', inputmode: 'numeric' }], v => { if (!+v.p) return false; push([], v.n, 1, +v.p); }, 'Agregar');
-    // como en Fudo: se suma al toque. Solo se pregunta lo obligatorio (ej: "elegí 2 cervezas"); los extras se agregan después, tocando el renglón.
-    const oblig = groups.filter(g => g.min > 0);
-    if (!oblig.length) return push([], '');
-    itemOptions(p, oblig, [], '', push, null, true);
+    // como en Fudo: se suma al toque. Si tiene algo obligatorio (ej: "elegí 2 cervezas") las opciones se abren ahí abajo, en el mismo ticket;
+    // los extras opcionales se agregan después, tocando el renglón.
+    if (!groups.some(g => gNeed(g) > 0)) return push([], '');
+    const cur = DB.get('orders', o.id), promo = promoFor(p);
+    const it = { id: uid(), pid: p.id, n: p.name, p: p.price, q: 1, mods: promo ? [{ g: 'promo', n: promo.nombre + ' −' + promo.pct + '%', p: -Math.round(p.price * promo.pct / 100), pct: promo.pct }] : [], nota: '', station: stationOf(), by: ME.name };
+    cur.items.push(it);
+    ordOpen = it.id; ordFlash = it.id;
+    if (matchMedia('(max-width:760px)').matches && mobTab !== 'ticket') { mobTab = 'ticket'; mobAuto = true; }
+    DB.put('orders', cur);
+    toast('+ ' + p.name + (promo ? ' · ' + promo.nombre : ''));
   };
+  // cambios en las opciones de un renglón (se guardan al toque)
+  const changeItem = (idx, fn) => {
+    const cur = DB.get('orders', o.id), it = cur.items[idx]; if (!it || it.sent) return;
+    it.mods = it.mods || [];
+    if (fn(it) === false) return;
+    const pm = it.mods.find(m => m.g === 'promo' && m.pct); // el descuento de la promo sigue al precio con las opciones
+    if (pm) pm.p = -Math.round((it.p + sum(it.mods.filter(m => m.g !== 'promo'), m => m.p)) * pm.pct / 100);
+    const gs = itGroups(it);
+    if (itFalta(it).length) ordOpen = it.id;
+    else if (ordOpen === it.id && gs.length && gs.every(g => gNeed(g) > 0 && (gRadio(g) || gCount(it, g) >= gMax(g)))) closePanel(); // todo elegido y completo: se cierra solo
+    DB.put('orders', cur);
+  };
+  $$('[data-oc]', el).forEach(b => b.onclick = () => changeItem(+b.dataset.oc, it => {
+    const g = DB.get('mods', b.dataset.g), op = g && g.opts.find(x => x.n === b.dataset.n); if (!op) return false;
+    const c = it.mods.filter(m => m.g === g.id && m.n === op.n).length;
+    if (gRadio(g)) {
+      if (c) { if (gNeed(g)) return false; it.mods = it.mods.filter(m => m.g !== g.id); }
+      else { it.mods = it.mods.filter(m => m.g !== g.id); it.mods.push({ g: g.id, n: op.n, p: op.p || 0 }); }
+    } else if (c >= oMax(g, op)) { toast(op.max > 0 && c >= op.max ? `Máximo ${op.max} de ${op.n}` : `Ya elegiste ${gMax(g)} en ${g.name}`, 1); return false; }
+    else if (gCount(it, g) >= gMax(g)) { toast(`Ya elegiste ${gMax(g)} en ${g.name}`, 1); return false; }
+    else it.mods.push({ g: g.id, n: op.n, p: op.p || 0 });
+  }));
+  $$('[data-mx]', el).forEach(b => b.onclick = e => { e.stopPropagation(); changeItem(+b.dataset.mx, it => { const k = it.mods.map((m, j) => m.g === b.dataset.g && m.n === b.dataset.n ? j : -1).filter(j => j >= 0).pop(); if (k == null) return false; it.mods.splice(k, 1); }); });
+  $$('[data-done]', el).forEach(b => b.onclick = () => { closePanel(); render(); });
+  $$('[data-quit]', el).forEach(b => b.onclick = () => { const cur = DB.get('orders', o.id); cur.items.splice(+b.dataset.quit, 1); closePanel(); DB.put('orders', cur); });
+  $$('[data-note]', el).forEach(inp => {
+    let t = null;
+    const saveNote = () => { clearTimeout(t); const cur = DB.get('orders', o.id), it = cur.items[+inp.dataset.note], v = inp.value.trim(); if (it && !it.sent && (it.nota || '') !== v) { it.nota = v; DB.put('orders', cur); } };
+    inp.oninput = () => { clearTimeout(t); t = setTimeout(saveNote, 350); };
+    inp.onblur = saveNote;
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); saveNote(); const it = DB.get('orders', o.id).items[+inp.dataset.note]; if (it && !itFalta(it).length) closePanel(); render(); } else if (e.key === 'Escape') { e.preventDefault(); inp.blur(); } };
+  });
 
   $$('[data-q]', el).forEach(b => b.onclick = () => {
     const cur = DB.get('orders', o.id), it = cur.items[+b.dataset.q], d = +b.dataset.d;
@@ -454,14 +526,17 @@ VIEWFN.orden = el => {
     if (it.sent && d < 0) ask(`Sacar 1 ${it.n}`, [{ name: 'm', label: 'Motivo', value: 'Error de carga' }], v => apply(v.m || 'Sin motivo'), 'Sacar'); else apply();
   });
   $$('[data-edit]', el).forEach(d => d.onclick = () => {
-    const cur = DB.get('orders', o.id), it = cur.items[+d.dataset.edit];
+    const it = DB.get('orders', o.id).items[+d.dataset.edit];
+    if (!it) return;
     if (it.sent) return toast('Ya se envió a cocina');
-    const p = DB.get('prods', it.pid) || { name: it.n, price: it.p, mods: [] };
-    const groups = (p.mods || []).map(id => DB.get('mods', id)).filter(Boolean);
-    const idx = +d.dataset.edit;
-    itemOptions(p, groups, it.mods || [], it.nota, (mods, nota) => { it.mods = mods; it.nota = nota; DB.put('orders', cur); }, () => { cur.items.splice(idx, 1); DB.put('orders', cur); });
+    if (ordOpen === it.id) closePanel(); else ordOpen = it.id;
+    render();
   });
-  $('#send').onclick = () => sendKitchen(DB.get('orders', o.id));
+  $('#send').onclick = () => {
+    const cur = DB.get('orders', o.id), bad = ordFalta(cur);
+    if (bad) { ordOpen = bad.id; render(); return toast(`Falta elegir las opciones de ${bad.n}`, 1); }
+    sendKitchen(cur);
+  };
   $('#cuenta').onclick = () => { const cur = DB.get('orders', o.id); save({ cuenta: true }); queuePrint(ticketHTML(cur, 'PRECUENTA'), 'ticket'); };
   $('#desc').onclick = () => {
     const L = settings().descuentos || [];
@@ -509,82 +584,8 @@ VIEWFN.orden = el => {
     }, 'Anular');
   };
   $('#cobrar') && ($('#cobrar').onclick = () => cobrar(o.id));
-  if (ordFlash) { const f = $('.it.flash', el); f && f.scrollIntoView({ block: 'nearest' }); ordFlash = null; }
+  { const f = $('.it.flash', el) || $('.it.open', el); if (f && (ordFlash || ordOpen)) f.scrollIntoView({ block: 'nearest' }); ordFlash = null; }
 };
-
-// Selector de opciones de un producto. Cada opción se puede elegir varias veces (ej: Happy hour = 2 cervezas, pueden ser iguales).
-// quick: al agregar, si lo único que falta es una elección simple (ej: carne o pollo) se agrega con un solo toque.
-function itemOptions(p, groups, sel, nota, done, onDel, quick) {
-  const K = (g, n) => g.id + '\u0001' + n;
-  const cnt = new Map();
-  const known = m => groups.some(g => g.id === m.g && g.opts.some(o => o.n === m.n));
-  sel.filter(known).forEach(m => { const g = groups.find(x => x.id === m.g); cnt.set(K(g, m.n), (cnt.get(K(g, m.n)) || 0) + 1); });
-  const keep = sel.filter(m => !known(m)); // descuentos de promo u opciones de grupos que ya no existen: no se pierden al editar
-  const gmax = g => g.max > 0 ? g.max : 99, radio = g => gmax(g) === 1;
-  const gtot = g => sum(g.opts, o => cnt.get(K(g, o.n)) || 0);
-  const omax = (g, o) => o.max > 0 ? Math.min(o.max, gmax(g)) : gmax(g);
-  const falta = () => groups.find(g => gtot(g) < (g.min || 0));
-  const single = !!quick && groups.length === 1 && radio(groups[0]) && groups[0].min > 0;
-  const chip = g => {
-    const t = gtot(g), mn = g.min || 0, mx = gmax(g), cap = g.max > 0 ? mx : 0;
-    if (mn && t < mn) return ['bad', 'Obligatorio · ' + (radio(g) ? 'elegí una' : mn === mx ? 'elegí ' + mn : cap ? `elegí de ${mn} a ${mx}` : `elegí al menos ${mn}`) + (radio(g) ? '' : cap ? ` (${t}/${mx})` : ` (${t})`)];
-    if (mn) return ['ok', radio(g) ? '✓' : cap ? `✓ ${t} de ${mx}` : `✓ ${t}`];
-    return ['', radio(g) ? 'Opcional' : t ? (cap ? `${t} de ${mx}` : `${t} elegidas`) : cap ? `Opcional · hasta ${mx}` : 'Opcional'];
-  };
-  let qty = 1;
-  modal(`<h3>${esc(p.name)} <span class="muted">${money(p.price)}</span></h3>${p.desc ? `<p class="muted">${esc(p.desc)}</p>` : ''}
-    ${groups.map(g => `<div class="grp" data-g="${g.id}"><h4><span>${esc(g.name)}</span><em class="st"></em></h4><div class="orows">
-      ${g.opts.map(o => `<div class="opt" role="button" tabindex="0" data-n="${esc(o.n)}"><span class="on-n">${esc(o.n)}${o.p ? `<small>+${money(o.p)}</small>` : ''}</span>${radio(g) ? '<i class="ck"></i>' : '<span class="ostep"><button type="button" class="os-m" tabindex="-1" aria-label="Sacar uno">−</button><b></b><button type="button" class="os-p" tabindex="-1" aria-label="Sumar uno">+</button></span>'}</div>`).join('')}</div></div>`).join('')}
-    <label class="form">Aclaración<input id="it-nota" value="${esc(nota)}" placeholder="Ej: sin cebolla, bien cocida"></label>
-    ${onDel || sel.length || nota ? '' : '<div class="row qtyrow"><span>Cantidad</span><div class="qty"><button type="button" id="qm">−</button><b id="qv">1</b><button type="button" id="qp">+</button></div></div>'}
-    <div class="btns">${onDel ? '<button class="btn ghost danger-t" id="quitar" style="margin-right:auto">Quitar</button>' : ''}<button class="btn ghost" data-close>Cancelar</button><button class="btn pri" id="ok">${onDel ? 'Listo' : 'Agregar'}</button></div>`, (m, close) => {
-    const unit = () => p.price + sum(groups, g => sum(g.opts, o => (cnt.get(K(g, o.n)) || 0) * (o.p || 0))) + sum(keep, x => x.p);
-    const paint = () => {
-      $$('.grp', m).forEach(gEl => {
-        const g = groups.find(x => x.id === gEl.dataset.g), full = !radio(g) && gtot(g) >= gmax(g), [cls, txt] = chip(g), st = $('.st', gEl);
-        st.className = 'st ' + cls; st.textContent = txt; gEl.classList.toggle('need', cls === 'bad');
-        $$('.opt', gEl).forEach(r => {
-          const o = g.opts.find(x => x.n === r.dataset.n), c = cnt.get(K(g, o.n)) || 0;
-          r.classList.toggle('on', c > 0);
-          const b = $('b', r), mn = $('.os-m', r), pl = $('.os-p', r), ck = $('.ck', r);
-          if (b) b.textContent = c || ''; if (mn) mn.hidden = !c; if (pl) pl.disabled = full || c >= omax(g, o); if (ck) ck.textContent = c ? '✓' : '';
-        });
-      });
-      const ok = $('#ok', m), f = falta();
-      ok.disabled = !!f;
-      ok.textContent = f ? 'Falta elegir' : onDel ? 'Listo' : 'Agregar · ' + money(unit() * qty);
-    };
-    const confirm = () => {
-      if (falta()) return;
-      const mods = keep.slice();
-      groups.forEach(g => g.opts.forEach(o => { for (let i = cnt.get(K(g, o.n)) || 0; i > 0; i--) mods.push({ g: g.id, n: o.n, p: o.p || 0 }); }));
-      close(); done(mods, $('#it-nota', m).value.trim(), qty);
-    };
-    $('#quitar', m) && ($('#quitar', m).onclick = () => { close(); onDel(); });
-    $$('[data-close]', m).forEach(b => b.addEventListener('click', refocusQ));
-    m.addEventListener('click', e => {
-      const r = e.target.closest('.opt'); if (!r) return;
-      const g = groups.find(x => x.id === r.closest('.grp').dataset.g), o = g.opts.find(x => x.n === r.dataset.n), k = K(g, o.n), c = cnt.get(k) || 0;
-      if (e.target.closest('.os-m')) c > 1 ? cnt.set(k, c - 1) : cnt.delete(k);
-      else if (radio(g)) { if (c) { if (g.min) return; cnt.delete(k); } else { g.opts.forEach(x => cnt.delete(K(g, x.n))); cnt.set(k, 1); } }
-      else if (o.max > 0 && c >= o.max) return toast(`Máximo ${o.max} de ${o.n}`, 1);
-      else if (gtot(g) >= gmax(g)) return toast(`Ya elegiste ${gmax(g)} en ${g.name}`, 1);
-      else cnt.set(k, c + 1);
-      paint();
-      if (single && !e.target.closest('.os-m')) confirm();
-    });
-    m.addEventListener('keydown', e => {
-      if (e.key === 'Escape') { e.preventDefault(); close(); refocusQ(); }
-      else if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('opt')) { e.preventDefault(); e.target.click(); }
-      else if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); confirm(); }
-    });
-    $('#qm', m) && ($('#qm', m).onclick = () => { qty = Math.max(1, qty - 1); $('#qv', m).textContent = qty; paint(); });
-    $('#qp', m) && ($('#qp', m).onclick = () => { qty++; $('#qv', m).textContent = qty; paint(); });
-    $('#ok', m).onclick = confirm;
-    paint();
-    if (matchMedia('(pointer:fine)').matches) { const f = $('.opt', m); f && f.focus(); }
-  });
-}
 
 function sendKitchen(o) {
   const nuevos = o.items.filter(i => !i.sent);
@@ -597,6 +598,7 @@ function sendKitchen(o) {
     if (local.get('printComandas') !== false) queuePrint(comandaHTML(k), 'comanda');
   });
   nuevos.forEach(i => i.sent = true);
+  ordOpen = null;
   const cur = DB.get('orders', o.id) || o;
   DB.put('orders', { ...cur, items: o.items, etapa: o.tipo !== 'mesa' && (o.etapa || 'nuevo') === 'nuevo' ? 'cocina' : o.etapa });
   if (!Object.keys(byStation).length) toast('Marcado como enviado');
@@ -607,6 +609,8 @@ function cobrar(id, entregar) {
   const caja = openCash();
   if (!caja) { toast('Primero abrí la caja', 1); return go('caja'); }
   const o0 = DB.get('orders', id);
+  const bad0 = ordFalta(o0);
+  if (bad0) { ordWant = bad0.id; toast(`Falta elegir las opciones de ${bad0.n}`, 1); if (route.v === 'orden' && route.id === id) { ordOpen = bad0.id; render(); } else go('orden', id); return; }
   if (o0.items.some(i => !i.sent) && o0.tipo === 'mesa') sendKitchen(o0);
   const s = settings();
   const prev = (o0.pagos || []).length;

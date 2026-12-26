@@ -156,7 +156,7 @@ const DEFAULT_SETTINGS = {
 /* ───────── pedidos: cálculos ───────── */
 const itemTotal = it => (it.p + sum(it.mods || [], m => m.p)) * it.q;
 // opciones elegidas, juntando las repetidas: la misma cerveza dos veces → "2× American ipa"
-const modLines = mods => { const m = new Map(); (mods || []).forEach(x => { const k = x.g + '\u0001' + x.n + '\u0001' + x.p; const e = m.get(k) || { n: x.n, p: x.p, q: 0 }; e.q++; m.set(k, e); }); return [...m.values()]; };
+const modLines = mods => { const m = new Map(); (mods || []).forEach(x => { const k = x.g + '\u0001' + x.n + '\u0001' + x.p; const e = m.get(k) || { g: x.g, n: x.n, p: x.p, q: 0 }; e.q++; m.set(k, e); }); return [...m.values()]; };
 const modQ = l => (l.q > 1 ? l.q + '× ' : '') + l.n;
 function orderCalc(o) {
   const sub = sum(o.items || [], itemTotal);

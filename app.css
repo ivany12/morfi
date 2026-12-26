@@ -187,9 +187,30 @@ h4{margin:14px 0 6px;font-size:13px}
 .it-n{cursor:pointer;font-weight:700;line-height:1.25}.it-n small{display:block;font-weight:400;color:var(--mut);font-size:12px}.it-n .nota{color:var(--warn)}
 .it-n small.mm{margin:3px 0 0 2px;padding-left:9px;border-left:3px solid var(--line2);font-size:13px;font-weight:700;color:var(--tx)}.it-n small.mm i{font-style:normal;font-weight:400;color:var(--mut);margin-left:4px}
 .it.flash{animation:itflash 1.1s ease-out}@keyframes itflash{0%{background:color-mix(in srgb,var(--acc) 55%,var(--bg2))}100%{background:transparent}}
+.it.open{background:color-mix(in srgb,var(--acc) 9%,var(--bg2));box-shadow:inset 4px 0 0 var(--acc)}
+.it.bad:not(.open){box-shadow:inset 4px 0 0 var(--bad)}
+.it-n small.mm{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mx{flex:none;width:28px;height:24px;border:1px solid var(--line2);background:var(--bg2);border-radius:var(--r);color:var(--mut);cursor:pointer;font-size:15px;line-height:1;font-weight:700;padding:0}.mx:hover{color:var(--bad);border-color:var(--bad)}
+.it-n .falta{display:inline-block;margin-top:4px;padding:2px 9px;border-radius:99px;background:color-mix(in srgb,var(--bad) 13%,var(--bg2));color:var(--bad);font-size:11px;font-weight:700}
+.it-opts{grid-column:1/-1;display:flex;flex-direction:column;gap:12px;padding:6px 0 4px;cursor:default}
+.og-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.og-h .st{font-style:normal;font-size:11px;font-weight:700;letter-spacing:0;text-transform:none;padding:3px 9px;border-radius:99px;background:var(--bg3);color:var(--mut);white-space:nowrap}
+.og-h .st.bad{background:color-mix(in srgb,var(--bad) 13%,var(--bg2));color:var(--bad)}.og-h .st.ok{background:color-mix(in srgb,var(--ok) 16%,var(--bg2));color:var(--ok)}
+.ochips{display:flex;flex-wrap:wrap;gap:6px}
+.oc{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:6px 12px;border:1px solid var(--line2);border-radius:var(--r);background:var(--bg2);color:var(--tx);font-weight:700;font-size:14px;cursor:pointer;text-align:left;line-height:1.15}
+.oc:hover{border-color:var(--tx)}.oc:focus-visible{outline:none;box-shadow:0 0 0 2px var(--tx)}
+.oc small{color:var(--mut);font-weight:400;font-size:12px}
+.oc b{min-width:22px;height:22px;padding:0 5px;display:grid;place-items:center;border-radius:99px;background:var(--tx);color:var(--bg2);font-family:var(--fcn);font-size:13px}
+.oc.on{border-color:var(--tx);background:color-mix(in srgb,var(--acc) 32%,var(--bg2));box-shadow:inset 0 -3px 0 var(--acc)}
+.oc.cap:not(.on){opacity:.4}
+.og.need .oc:not(.on){border-style:dashed;border-color:var(--bad)}
+.onote{width:100%;box-sizing:border-box;min-height:40px;padding:8px 12px;border:1px solid var(--line2);border-radius:var(--r);background:var(--bg2);color:var(--tx);font:inherit;font-size:14px}.onote:focus{outline:none;border-color:var(--tx)}
+.oacts{display:flex;justify-content:space-between;gap:8px}.oacts .btn{min-height:42px;font-size:13px;padding:6px 18px}
 .it-p{text-align:right;font-weight:700;white-space:nowrap;font-family:var(--fcn);font-size:16px}.it-p small{display:block;color:var(--ok);font-weight:700;font-size:10px;font-family:var(--font);text-transform:uppercase}
 .tot{padding:10px 16px;border-top:1px solid var(--line2)}.tot .row{padding:2px 0}.tot .big{font-size:28px}
 .acts{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px 12px 14px}.acts .btn.wide{min-height:54px;font-size:16px}
+/* con las opciones abiertas el ticket gana lugar: se esconden los botones secundarios hasta tocar Listo */
+@media (max-width:760px),(max-height:820px){.ticket:has(.it.open) .acts .btn:not(.wide){display:none}.ticket:has(.it.open) .tot{padding:6px 16px}.ticket:has(.it.open) .tot .big{font-size:22px}.ticket:has(.it.open) .acts{padding:6px 12px 10px}.ticket:has(.it.open) .acts .btn.wide{min-height:46px;font-size:15px}}
 .mob-toggle{display:none}
 .qtyrow{margin:10px 0}
 /* cocina */
