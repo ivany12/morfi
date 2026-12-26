@@ -6,6 +6,52 @@ const SHIVOS_PLANO = [['ADENTRO', [[1, 0, 0, 0, 'l'], [2, 2, 0, 0, 'l'], [3, 4, 
   ['AFUERA', [[9, 1, 0, 0, 'l'], [10, 1, 3, 0, 'l'], [11, 1, 6, 0, 'l']]], ['TAKE AWAY', [[12, 0, 1, 1, 's'], [13, 0, 2, 1, 's'], [14, 0, 3, 1, 's'], [15, 1, 0, 1, 's'], [16, 1, 1, 1, 's'], [17, 1, 2, 1, 's'], [18, 1, 3, 1, 's']]]]
   .map(([name, t]) => ({ name, tables: t.map(([n, r, c, sh, size]) => ({ n: String(n), r, c, shape: sh ? 'rd' : 'sq', size })) }));
 window.SHIVOS_PLANO = SHIVOS_PLANO;
+// ingredientes reales de Shivo's, tomados de Fudo el 26/12/2026: [nombre, stock, mínimo, categoría, controlar stock]
+window.SHIVOS_INSUMOS = [
+  ["a-CARNE-120", 523, 120, "Burger", 1],
+  ["a-CHEDDAR", 1194, 768, "Burger", 1],
+  ["a-PAN", 497, 60, "Burger", 1],
+  ["a-PAPAS", 456, 56, "Burger", 1],
+  ["b-Carne-90", 133, 30, "Burger", 1],
+  ["b-CHEDDAR", 769, 280, "Burger", 1],
+  ["notco", 75, 10, "Burger", 1],
+  ["M-200grs", 26, 15, "Burger", 1],
+  ["DAMBO", 403, 168, "Burger", 1],
+  ["PROVOLETA", 19, 10, "Burger", 1],
+  ["HUEVOS", 82, 15, "Burger", 1],
+  ["AROS CEBOLLA", 58, 15, "Burger", 1],
+  ["boniatos", 39, 15, "Burger", 1],
+  ["choclo", 4, 2, "Burger", 1],
+  ["NOTCHICKEN STICKS", 24, 10, "Burger", 1],
+  ["NUGGETS", 97, 56, "Burger", 1],
+  ["PanPROMO", 50, 25, "Burger", 1],
+  ["PAPAS BASTON", 66, null, "Burger", 1],
+  ["PEBETE", 52, 6, "Burger", 1],
+  ["PAN SNM", 3, 30, "Burger", 0],
+  ["POLLO", 0, 9, "Burger", 0],
+  ["pronta entrada", 5, 2, "Burger", 0],
+  ["a-MILA CARNE", 13, 5, "Almuerzo", 1],
+  ["a-MILA POLLO", 21, 5, "Almuerzo", 1],
+  ["PERSONAL CARNE", 0, null, "Almuerzo", 1],
+  ["PERSONAL POLLO", 0, null, "Almuerzo", 1],
+  ["Coca Cola COMUN", 17, 10, "Bebidas", 1],
+  ["Coca Cola SIN AZUCAR", 27, 5, "Bebidas", 1],
+  ["V - COCA COMUN", 15, 6, "Bebidas", 1],
+  ["V - COCA ZERO", 15, 6, "Bebidas", 1],
+  ["Fanta", 20, 2, "Bebidas", 1],
+  ["Sprite", 13, 2, "Bebidas", 1],
+  ["Agua con gas", 5, 2, "Bebidas", 1],
+  ["Agua sin gas SmartWater", 26, 8, "Bebidas", 1],
+  ["Aquarius manzana", 14, 5, "Bebidas", 1],
+  ["Aquarius Pera", 15, 5, "Bebidas", 1],
+  ["Aquarius Pomelo", 15, 2, "Bebidas", 1],
+  ["AAA", 9, 10, "Cervezas", 1],
+  ["AMERICAN IPA", 5, 10, "Cervezas", 1],
+  ["BLONDE", 0, 10, "Cervezas", 1]
+];
+// bebidas y cervezas: producto de la carta → ingrediente que descuenta 1 por unidad vendida
+window.SHIVOS_VINCULOS = { 'Coca-Cola': 'Coca Cola COMUN', 'Coca-Cola sin azúcar': 'Coca Cola SIN AZUCAR', 'Agua sin gas': 'Agua sin gas SmartWater', 'Sprite': 'Sprite', 'Fanta': 'Fanta', 'Agua con gas': 'Agua con gas', 'Aquarius manzana': 'Aquarius manzana', 'Aquarius pera': 'Aquarius Pera', 'Aquarius pomelo': 'Aquarius Pomelo', 'Blonde': 'BLONDE', 'American IPA': 'AMERICAN IPA', 'AAA': 'AAA' };
+
 window.TEMPLATES.shivos = () => {
   const cats = [
     ['hamb', 'Hamburguesas'], ['gold', 'Línea Gold'], ['fuera', 'Fuera de menú'], ['ent', 'Entradas'],

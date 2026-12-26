@@ -49,3 +49,17 @@ Las pantallas de **Productos, Ventas y Mesas** no se abrieron desde el navegador
 | Botón principal de color arriba a la derecha ("+ Nuevo …"), Cancelar / Crear abajo del panel | Igual (botón amarillo de la marca) |
 | Indicadores con variación contra el período anterior | Reportes ahora la muestra |
 | Alta de producto: nombre, precio, categoría y listo; los extras se suman en la misma pantalla | Producto nuevo en un solo panel: nombre, precio, categoría y "+ Agregar extra" (nombre y cuánto suma) ahí mismo; "Más datos" esconde lo avanzado |
+
+## Toma de pedido y Stock (visto el 26/12, solo lectura)
+
+**Toma de pedido** (como Fudo): tocar un producto lo suma al pedido al toque. Los extras y aclaraciones se agregan después, tocando el renglón (botón “＋ extra”). Solo se pregunta antes de sumar cuando hay una opción obligatoria (ej: carne o pollo en la milanesa).
+
+**Stock de Fudo** (Indicadores → Stock):
+- *Análisis de movimientos de inventario*: por ingrediente/producto → inventario inicial, compras, ventas, desperdicios, conteo de inventario, ajustes manuales, inventario final. Con filtro de período y buscador.
+- *Análisis de consumo*: inventario final, consumo promedio por día, días restantes, fecha de quiebre, sugerencia de compra.
+- *Desperdicios por motivo* y *por ingrediente*.
+- En Fudo hay **ingredientes** (a-CARNE-120, a-CHEDDAR, a-PAN…) y **productos con stock directo** (bebidas y cervezas: cada venta descuenta 1). Cada ingrediente tiene stock, stock mínimo y control de stock sí/no.
+
+**Cómo quedó en Morfi** (pestaña Stock): Existencias · Movimientos · Consumo · Desperdicios · Recetas · Lista de compras. El stock se descuenta al cerrar la venta, según la receta del producto y los extras que tengan ingrediente asignado.
+
+Pendiente: las recetas de las hamburguesas (qué ingredientes lleva cada una). En Fudo están dentro de “Productos”, que no abre en la sesión de Claude.

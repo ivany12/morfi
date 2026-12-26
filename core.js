@@ -178,7 +178,11 @@ function finalizeOrder(o) {
   const fin = { ...o, estado: 'cerrada', cerrado: Date.now(), cajaId: o.cajaId || caja?.id || null };
   DB.put('orders', fin);
   const uso = {};
-  fin.items.forEach(it => { const p = DB.get('prods', it.pid); (p?.receta || []).forEach(r => uso[r.ins] = (uso[r.ins] || 0) + r.qty * it.q); });
+  fin.items.forEach(it => {
+    const p = DB.get('prods', it.pid); (p?.receta || []).forEach(r => uso[r.ins] = (uso[r.ins] || 0) + r.qty * it.q);
+    // los extras que tienen un ingrediente asignado también descuentan (ej: Extra cheddar → 1 feta)
+    (it.mods || []).forEach(m => { const o = DB.get('mods', m.g)?.opts?.find(x => x.n === m.n); if (o && o.ins) uso[o.ins] = (uso[o.ins] || 0) + (o.q || 1) * it.q; });
+  });
   Object.entries(uso).forEach(([ins, q]) => moveStock(ins, -q, 'venta', orderLabel(fin)));
   (fin.pagos || []).filter(p => p.medio === 'Cuenta corriente' && fin.cliente?.id).forEach(p => DB.put('ctamov', { cli: fin.cliente.id, t: Date.now(), monto: p.monto, ref: orderLabel(fin), por: ME?.name }));
   if (fin.inbox) { const ib = DB.get('inbox', fin.inbox); ib && DB.put('inbox', { ...ib, estado: 'entregado' }); }

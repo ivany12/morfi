@@ -408,3 +408,11 @@ input[type=date],input[type=time],input[type=datetime-local]{background:var(--bg
 .tbl td.r,.tbl th.r,.cnt{white-space:nowrap}
 
 .xbtn{display:inline-block;margin-top:4px;padding:2px 8px;border:1px solid var(--acc);border-radius:3px;font-size:11px;font-weight:700;color:var(--fg);background:color-mix(in srgb,var(--acc) 18%,var(--bg));letter-spacing:.02em}
+/* stock */
+.warnc{color:var(--warn)}.sech{margin:6px 0 10px;font-size:16px}
+.pill.bad{background:color-mix(in srgb,var(--bad) 13%,var(--bg2));color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,var(--line))}
+.stk{font-size:16px}.stk.bad{color:var(--bad)}.stk.warn{color:var(--warn)}
+.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--mut);cursor:pointer}
+.fsel{display:flex;flex-direction:column;gap:2px}.fsel small{font-size:11px;color:var(--mut)}.fsel select{padding:8px 10px;border:1px solid var(--line2);border-radius:var(--r);background:var(--bg2);min-height:40px}
+tr.grp-h td{background:var(--bg3);padding:6px 12px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;cursor:default}
+.xlink{grid-column:1/-1;display:flex;gap:6px;align-items:center;margin:-2px 0 4px}.xlink select{flex:1;min-width:0;font-size:12px;padding:5px 6px;border:1px dashed var(--line2);border-radius:var(--r);background:var(--bg);color:var(--mut)}.xlink input{width:62px;font-size:12px;padding:5px 6px;border:1px dashed var(--line2);border-radius:var(--r);background:var(--bg)}
