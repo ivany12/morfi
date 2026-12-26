@@ -291,6 +291,8 @@ function modal(html, onMount, wide) {
   const f = w.querySelector('[autofocus]'); f && f.focus();
   return w;
 }
+// Escape cierra la ventana de arriba (en todas las pantallas), igual que tocar afuera
+addEventListener('keydown', e => { if (e.key !== 'Escape' || e.defaultPrevented) return; const bgs = document.querySelectorAll('.modal-bg'); if (bgs.length) { e.preventDefault(); bgs[bgs.length - 1].remove(); } });
 function field(f) {
   const v = f.value ?? '';
   if (f.type === 'select') return `<select name="${f.name}">${f.options.map(o => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;

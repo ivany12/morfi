@@ -377,10 +377,10 @@ VIEWFN.orden = el => {
   };
   const lineHtml = (it, i) => {
     const ed = !closed && !it.sent, gs = ed ? itGroups(it) : [], fal = ed ? itFalta(it) : [], isOpen = ed && ordOpen === it.id;
-    const extra = gs.some(g => !gNeed(g)) ? '＋ extra' : gs.length ? 'Cambiar' : '＋ aclaración';
+    const extra = gs.some(g => !gNeed(g)) ? '＋ extra' : gs.length ? 'Cambiar' : '';
     return `<div class="it ${it.sent ? 'sent' : ''} ${isOpen ? 'open' : ''} ${fal.length ? 'bad' : ''} ${it.id === ordFlash ? 'flash' : ''}">
         <div class="qty">${closed ? `<b>${it.q}</b>` : `<button data-q="${i}" data-d="-1" aria-label="menos">−</button><b>${it.q}</b><button data-q="${i}" data-d="1" aria-label="más">+</button>`}</div>
-        <div class="it-n" data-edit="${i}">${esc(it.n)}${modLines(it.mods).map(l => `<small class="mm"><span>${esc(modQ(l))}${l.p ? ` <i>${money(l.p * l.q)}</i>` : ''}</span>${ed && l.g !== 'promo' ? `<button type="button" class="mx" data-mx="${i}" data-g="${esc(l.g)}" data-n="${esc(l.n)}" aria-label="Sacar uno">−</button>` : ''}</small>`).join('')}${it.nota ? `<small class="nota">» ${esc(it.nota)}</small>` : ''}${fal.length ? `<span class="falta">Falta elegir: ${esc(fal.map(g => g.name).join(', '))}</span>` : ''}${ed && !isOpen && !fal.length ? `<span class="xbtn">${extra}</span>` : ''}</div>
+        <div class="it-n" data-edit="${i}">${esc(it.n)}${modLines(it.mods).map(l => `<small class="mm"><span>${esc(modQ(l))}${l.p ? ` <i>${money(l.p * l.q)}</i>` : ''}</span>${ed && l.g !== 'promo' ? `<button type="button" class="mx" data-mx="${i}" data-g="${esc(l.g)}" data-n="${esc(l.n)}" aria-label="Sacar uno">−</button>` : ''}</small>`).join('')}${it.nota ? `<small class="nota">» ${esc(it.nota)}</small>` : ''}${fal.length ? `<span class="falta">Falta elegir: ${esc(fal.map(g => g.name).join(', '))}</span>` : ''}${ed && !isOpen && !fal.length && extra ? `<span class="xbtn">${extra}</span>` : ''}</div>
         <div class="it-p">${money(itemTotal(it))}${it.sent ? '<small>enviado</small>' : ''}</div>${isOpen ? optsPanel(it, i) : ''}</div>`;
   };
   el.innerHTML = `<div class="order ${mobTab === 'ticket' ? 'show-ticket' : ''}">
@@ -407,13 +407,18 @@ VIEWFN.orden = el => {
       ${closed ? `<div class="acts"><button class="btn" id="print">Reimprimir ticket</button>${can('anular') && o.estado === 'cerrada' ? '<button class="btn ghost" id="reopen">Reabrir</button>' : ''}</div>` : `
       <div class="acts">
         <button class="btn pri wide" id="send" ${pend ? '' : 'disabled'}>Enviar a cocina${pend ? ` (${pend})` : ''}</button>
-        <button class="btn" id="cuenta">Precuenta</button>
-        <button class="btn" id="desc" ${can('desc') ? '' : 'disabled'}>Descuento</button>
         ${can('cobrar') ? `<button class="btn ok wide" id="cobrar" ${o.items.length ? '' : 'disabled'}>Cobrar ${money(c.resta)}</button>` : ''}
-        ${o.tipo === 'mesa' ? '<button class="btn ghost" id="mover">Mover / juntar</button>' : '<button class="btn ghost" id="cli">Cliente</button>'}
-        <button class="btn ghost" id="nota">Nota</button>
-        <button class="btn ghost danger-t wide" id="anular">${o.items.length ? 'Anular pedido' : 'Borrar'}</button>
-      </div>`}
+        <div class="acts2">
+          <button class="btn" id="cuenta">Precuenta</button>
+          <button class="btn" id="desc" ${can('desc') ? '' : 'disabled'}>Descuento</button>
+          <button class="btn" id="mas" aria-haspopup="menu" aria-expanded="false">Más ▾</button>
+          <div class="mas-pop" id="masp" role="menu" hidden>
+            ${o.tipo === 'mesa' ? '<button class="btn ghost" id="mover" role="menuitem">Mover / juntar mesa</button>' : '<button class="btn ghost" id="cli" role="menuitem">Cliente y envío</button>'}
+            <button class="btn ghost" id="nota" role="menuitem">Nota del pedido${o.nota ? ' ✓' : ''}</button>
+            <button class="btn ghost danger-t" id="anular" role="menuitem">${o.items.length ? 'Anular pedido' : 'Borrar pedido'}</button>
+          </div>
+        </div>
+      </div>      </div>`}
     </section>
     <button class="mob-toggle" id="mobt">${mobTab === 'carta' ? `Ver pedido · ${sum(o.items, i => i.q)} · ${money(c.total)}` : '← Volver a la carta'}</button>
   </div>`;
@@ -532,6 +537,14 @@ VIEWFN.orden = el => {
     if (ordOpen === it.id) closePanel(); else ordOpen = it.id;
     render();
   });
+  { // menú "Más": lo que se usa poco queda guardado ahí, para que el ticket tenga solo lo importante
+    const mas = $('#mas'), pop = $('#masp');
+    const hideP = () => { pop.hidden = true; mas.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', outside, true); document.removeEventListener('keydown', esc2, true); };
+    const outside = e => { if (!pop.contains(e.target) && !mas.contains(e.target)) hideP(); };
+    const esc2 = e => { if (e.key === 'Escape') { e.stopPropagation(); hideP(); } };
+    mas.onclick = () => { if (!pop.hidden) return hideP(); pop.hidden = false; mas.setAttribute('aria-expanded', 'true'); setTimeout(() => { document.addEventListener('click', outside, true); document.addEventListener('keydown', esc2, true); }, 0); };
+    pop.addEventListener('click', e => { if (e.target.closest('button')) hideP(); });
+  }
   $('#send').onclick = () => {
     const cur = DB.get('orders', o.id), bad = ordFalta(cur);
     if (bad) { ordOpen = bad.id; render(); return toast(`Falta elegir las opciones de ${bad.n}`, 1); }
@@ -615,14 +628,26 @@ function cobrar(id, entregar) {
   const s = settings();
   const prev = (o0.pagos || []).length;
   let pagos = (o0.pagos || []).slice();
+  // medios: los de PedidosYa/Rappi solo aparecen en pedidos de esa app; "Cuenta corriente" queda en "Otros"
+  const canal = (o0.canal || '').toLowerCase(), esApp = x => /pedidosya|rappi/i.test(x);
+  const delCanal = /pedidosya/.test(canal) ? x => /pedidosya/i.test(x) : /rappi/.test(canal) ? x => /rappi/i.test(x) : () => false;
+  const medios = s.medios.filter(x => !esApp(x) || delCanal(x)).sort((a, b) => (delCanal(b) ? 1 : 0) - (delCanal(a) ? 1 : 0));
+  const mCore = medios.filter(x => !/cuenta corriente/i.test(x)), mMas = medios.filter(x => /cuenta corriente/i.test(x));
+  const mBtn = x => `<button class="btn medio" data-m="${esc(x)}">${esc(x)}</button>`;
   modal(`<h3>Cobrar · ${esc(orderLabel(o0))}</h3><div class="pay-total" id="pt"></div>
-    <div class="split"><span class="muted">Dividir:</span>${[2, 3, 4, 5, 6].map(n => `<button class="chip" data-split="${n}">÷${n}</button>`).join('')}<button class="chip" id="porprod">Por producto</button></div>
-    <div id="byitem" class="byitem" hidden></div>
-    <div class="medios">${s.medios.map(m => `<button class="btn medio" data-m="${esc(m)}">${esc(m)}</button>`).join('')}</div>
+    <div class="medios">${mCore.map(mBtn).join('')}${mMas.length ? '<button class="btn ghost" id="otros" type="button">Otros ▾</button>' : ''}</div>
+    <div class="medios" id="medios2" hidden>${mMas.map(mBtn).join('')}</div>
     <div id="pl"></div>
-    <div class="btns"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="parcial">Guardar pago parcial</button><button class="btn ok" id="fin">Cerrar cuenta</button></div>`, (m, close) => {
+    <div class="split-row"><button class="btn ghost sm" id="dividir" type="button">Dividir la cuenta ▾</button></div>
+    <div id="splitbox" hidden><div class="split"><span class="muted">Dividir:</span>${[2, 3, 4, 5, 6].map(n => `<button class="chip" data-split="${n}">÷${n}</button>`).join('')}<button class="chip" id="porprod">Por producto</button></div>
+    <div id="byitem" class="byitem" hidden></div></div>
+    <div class="btns"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="parcial" hidden>Guardar pago parcial</button><button class="btn ok" id="fin" disabled>Cerrar cuenta</button></div>`, (m, close) => {
     const tot = () => orderCalc({ ...DB.get('orders', id), pagos });
-    const drawTot = () => { const t = tot(); $('#pt', m).innerHTML = `<div class="row big"><span>Total</span><span>${money(t.total)}</span></div><div class="row ${t.resta > 0 ? 'warn' : 'ok'}"><span>${t.resta > 0 ? 'Falta' : 'Vuelto'}</span><span>${money(Math.abs(t.resta))}</span></div>`; };
+    const drawTot = () => {
+      const t = tot(); $('#pt', m).innerHTML = `<div class="row big"><span>Total</span><span>${money(t.total)}</span></div><div class="row ${t.resta > 0 ? 'warn' : 'ok'}"><span>${t.resta > 0 ? 'Falta' : 'Vuelto'}</span><span>${money(Math.abs(t.resta))}</span></div>`;
+      $('#fin', m).disabled = !(pagos.length && t.resta <= 0);                 // se habilita solo cuando está todo cubierto
+      $('#parcial', m).hidden = !(pagos.length > prev && t.resta > 0);         // pago parcial: solo si cargó algo y todavía falta
+    };
     // cobro por producto: cada pago puede llevar los ítems que paga (p.items = [{i, q}])
     let sel = {}, abierto = false;
     const ords = () => DB.get('orders', id);
@@ -649,6 +674,15 @@ function cobrar(id, entregar) {
     const draw = () => {
       drawTot(); drawItems();
       $('#pl', m).innerHTML = pagos.map((p, i) => `<div class="row payrow"><span>${esc(p.medio)}${p.items ? ` <small class="muted">· ${sum(p.items, x => x.q)} prod.</small>` : ''}${i < prev ? ' <small class="muted">(ya pagado)</small>' : ''}</span>${i < prev ? `<b>${money(p.monto)}</b>` : `<input inputmode="numeric" data-i="${i}" value="${p.monto}"><button class="btn ghost sm" data-x="${i}">×</button>`}</div>`).join('');
+      { // efectivo: botones "Paga con" para calcular el vuelto sin tipear
+        const i = pagos.length - 1, pg = pagos[i];
+        if (pg && i >= prev && /efectivo/i.test(pg.medio) && !pg.items) {
+          const due = orderCalc({ ...DB.get('orders', id), pagos: pagos.filter((_, j) => j !== i) }).resta, opts = new Set([due]);
+          [1000, 5000, 10000, 50000, 100000].forEach(u => { const v = Math.ceil(due / u) * u; if (v > due) opts.add(v); });
+          if (due > 0) $('#pl', m).insertAdjacentHTML('beforeend', `<div class="cashq"><span class="muted">Paga con:</span>${[...opts].sort((a, b) => a - b).slice(0, 4).map(v => `<button type="button" class="chip" data-cash="${i}:${v}">${v === due ? 'Justo' : money(v)}</button>`).join('')}</div>`);
+        }
+      }
+      $$('[data-cash]', m).forEach(b => b.onclick = () => { const [i, v] = b.dataset.cash.split(':').map(Number); pagos[i].monto = v; draw(); $('#fin', m).focus(); });
       $$('[data-i]', m).forEach(inp => inp.oninput = () => { pagos[+inp.dataset.i].monto = +inp.value.replace(/\D/g, '') || 0; drawTot(); });
       $$('[data-x]', m).forEach(b => b.onclick = () => { pagos.splice(+b.dataset.x, 1); draw(); });
     };
@@ -658,8 +692,12 @@ function cobrar(id, entregar) {
       const pago = { medio: b.dataset.m, monto: conItems ? selMonto() : Math.max(0, tot().resta), por: ME.name, t: Date.now() };
       if (conItems) { pago.items = Object.entries(sel).map(([i, q]) => ({ i: +i, q })); sel = {}; }
       pagos.push(pago); draw();
-      const inp = m.querySelector(`[data-i="${pagos.length - 1}"]`); inp && inp.select();
+      const inp = m.querySelector(`[data-i="${pagos.length - 1}"]`);
+      if (/efectivo/i.test(pago.medio)) inp && inp.select(); else if (!$('#fin', m).disabled) $('#fin', m).focus(); // no es efectivo: Enter cierra la cuenta
     });
+    $('#otros', m) && ($('#otros', m).onclick = () => { const h = $('#medios2', m); h.hidden = !h.hidden; });
+    $('#dividir', m).onclick = () => { const b = $('#splitbox', m); b.hidden = !b.hidden; if (b.hidden && abierto) { abierto = false; sel = {}; drawItems(); } };
+    m.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !$('#fin', m).disabled) { e.preventDefault(); $('#fin', m).click(); } });
     $$('[data-split]', m).forEach(b => b.onclick = () => {
       const n = +b.dataset.split, t = tot();
       const parte = Math.ceil(t.resta / n);
