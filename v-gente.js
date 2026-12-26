@@ -328,6 +328,13 @@ VIEWFN.ajustes = el => {
       <label class="ck big"><input type="checkbox" id="auto" ${local.get('autoTicket') !== false ? 'checked' : ''}> Imprimir ticket al cobrar</label>
       <label class="ck big"><input type="checkbox" id="pc" ${local.get('printComandas') !== false ? 'checked' : ''}> Imprimir comandas (si usan la pantalla de cocina se puede apagar)</label>
       <div class="quick"><button class="btn" id="test">Imprimir prueba</button></div></div>
+      <details class="card"><summary><b>Cómo conectar la impresora (una sola vez, en la PC de la caja)</b></summary>
+        <ol class="muted" style="margin:10px 0 0 18px;display:flex;flex-direction:column;gap:6px">
+          <li>Instalá el driver de la impresora térmica en Windows, dejala como <b>predeterminada</b> y con papel de 80 mm.</li>
+          <li>Cerrá Chrome. Clic derecho en el acceso directo de Chrome → <b>Propiedades</b> → en <b>Destino</b> agregá al final <b>--kiosk-printing</b> (con un espacio antes) → Aceptar.</li>
+          <li>Abrí esta app desde ese acceso directo, entrá a Ajustes → Este dispositivo y tildá <b>Este dispositivo tiene la impresora</b>.</li>
+          <li>Tocá <b>Imprimir prueba</b>: tiene que salir el papel sin preguntar nada. Desde ahí, los tickets y comandas de todas las pantallas salen por esa impresora.</li>
+        </ol></details>
       <div class="card"><h3>Apariencia</h3>${tabs([['light', 'Claro'], ['dark', 'Oscuro'], ['auto', 'Automático']], local.get('theme') || 'auto', 'th')}</div>
       <div class="card"><h3>Instalar como app</h3><p class="muted">En la tablet o el celu: abrí el menú del navegador y elegí “Agregar a pantalla de inicio”. Abre a pantalla completa y funciona sin internet.</p></div>`;
     $('#printer').onchange = e => { local.set('printer', e.target.checked); toast(e.target.checked ? 'Este dispositivo imprime' : 'Ya no imprime'); printerLoop(); };
