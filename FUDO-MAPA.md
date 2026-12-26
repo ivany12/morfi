@@ -78,3 +78,9 @@ Se copió a la base privada de Morfi (no al repo): carta y precios (63 precios a
 - **Grupos modificadores**: tabla (nombre, productos, mín, máx) + detalle a la derecha.
 - **Stock**: Control de stock (dos columnas Productos/Ingredientes con barra de estado y "disponibles", filtros por proveedor/categorías/estado, detalle a la derecha) y Movimientos de stock (fecha, evento, tipo, nombre, stock anterior/actual, diferencia, exportar CSV).
 - Merma: la cantidad bruta (neta / (1 − merma)) es la que cuesta y descuenta stock.
+
+## Tomar pedido como en Fudo (26/12 noche)
+- Buscador grande arriba que busca en TODA la carta (sin tildes, varias palabras, nombre de categoría o código). ↑/↓ mueven, Enter agrega y deja el cursor listo para el próximo; Esc borra. Las categorías son pestañas y los productos una lista.
+- Opciones con cantidad: cada opción de un grupo se puede elegir varias veces (Happy hour = 2 cervezas iguales, 4x3, salsas, extras). Tope total = máx del grupo; tope por opción = campo "máx." (como "cantidad máxima" de Fudo). El ticket y la comanda juntan: "2× American ipa".
+- Opción con receta propia (`rec: [{ins, q}]`): descuenta varios ingredientes (Combo Duo → hamburguesas elegidas).
+- Si lo único obligatorio es una elección simple (carne o pollo) se agrega con un toque.

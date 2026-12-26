@@ -5,7 +5,7 @@
 let cartaTab = 'prods', pSel = null, pDraft = null, pf = { cat: '', q: '', inact: true }, mSel = null, mDraft = null, mQ = '';
 const clone = o => JSON.parse(JSON.stringify(o));
 const byName = (a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
-const draftGroup = g => ({ id: g.id, name: g.name, min: g.min || 0, max: g.max || 9, opts: g.opts.map(o => ({ n: o.n, p: o.p || 0, ...(o.ins ? { ins: o.ins, q: o.q || 1 } : {}) })) });
+const draftGroup = g => ({ id: g.id, name: g.name, min: g.min || 0, max: g.max || 9, opts: g.opts.map(o => ({ n: o.n, p: o.p || 0, ...(o.ins ? { ins: o.ins, q: o.q || 1 } : {}), ...(o.rec ? { rec: o.rec } : {}), ...(o.max > 0 ? { max: o.max } : {}) })) });
 function startDraft(sel) {
   if (sel === 'new') {
     const cats = DB.list('cats').sort((a, b) => a.pos - b.pos);
@@ -19,17 +19,18 @@ function startDraft(sel) {
 
 /* editor de opciones de un grupo (nombre, cuánto suma, ingrediente que descuenta): lo usan la ficha del producto y la pantalla de grupos */
 function optsHtml(g, ins) {
-  return g.opts.map((o, oi) => `<div class="xrow"><input data-xn="${oi}" value="${esc(o.n)}" placeholder="Ej: Extra cheddar" autocomplete="off"><input data-xp="${oi}" type="number" inputmode="numeric" value="${o.p || ''}" placeholder="$ 0"><button type="button" class="btn ghost sm" data-xd="${oi}" aria-label="Quitar">×</button>${ins.length ? `<div class="xlink"><select data-xi="${oi}" aria-label="Ingrediente que descuenta"><option value="">No descuenta stock</option>${ins.map(x => `<option value="${x.id}" ${x.id === o.ins ? 'selected' : ''}>Descuenta: ${esc(x.name)}</option>`).join('')}</select>${o.ins ? `<input data-xq="${oi}" type="number" step="any" inputmode="decimal" value="${o.q || 1}" title="Cantidad que descuenta" aria-label="Cantidad">` : ''}</div>` : ''}</div>`).join('') + '<button type="button" class="link" data-xa>+ Agregar otra opción</button>';
+  return g.opts.map((o, oi) => `<div class="xrow"><input data-xn="${oi}" value="${esc(o.n)}" placeholder="Ej: Extra cheddar" autocomplete="off"><input data-xp="${oi}" type="number" inputmode="numeric" value="${o.p || ''}" placeholder="$ 0"><button type="button" class="btn ghost sm" data-xd="${oi}" aria-label="Quitar">×</button><div class="xlink">${o.rec ? `<span class="muted" style="flex:1;font-size:12px" title="Esta opción descuenta varios ingredientes (receta propia)">Descuenta ${o.rec.length} ingredientes (receta)</span>` : ins.length ? `<select data-xi="${oi}" aria-label="Ingrediente que descuenta"><option value="">No descuenta stock</option>${ins.map(x => `<option value="${x.id}" ${x.id === o.ins ? 'selected' : ''}>Descuenta: ${esc(x.name)}</option>`).join('')}</select>${o.ins ? `<input data-xq="${oi}" type="number" step="any" inputmode="decimal" value="${o.q || 1}" title="Cantidad que descuenta" aria-label="Cantidad">` : ''}` : '<span class="muted" style="flex:1"></span>'}<input data-xm="${oi}" type="number" min="1" inputmode="numeric" value="${o.max || ''}" placeholder="máx." title="Máximo de esta opción por producto (vacío = sin tope). Ej: cheddar extra máx. 4" aria-label="Máximo de esta opción"></div></div>`).join('') + '<button type="button" class="link" data-xa>+ Agregar otra opción</button>';
 }
 function bindOpts(box, g, again) {
   $$('[data-xn]', box).forEach(x => x.oninput = () => g.opts[+x.dataset.xn].n = x.value);
   $$('[data-xp]', box).forEach(x => x.oninput = () => g.opts[+x.dataset.xp].p = +x.value || 0);
   $$('[data-xi]', box).forEach(x => x.onchange = () => { const o = g.opts[+x.dataset.xi]; if (x.value) { o.ins = x.value; o.q = o.q || 1; } else { delete o.ins; delete o.q; } again(); });
   $$('[data-xq]', box).forEach(x => x.oninput = () => g.opts[+x.dataset.xq].q = +x.value || 1);
+  $$('[data-xm]', box).forEach(x => x.oninput = () => { const o = g.opts[+x.dataset.xm]; +x.value > 0 ? o.max = Math.floor(+x.value) : delete o.max; });
   $$('[data-xd]', box).forEach(x => x.onclick = () => { g.opts.splice(+x.dataset.xd, 1); again(); });
   const a = $('[data-xa]', box); a && (a.onclick = () => { g.opts.push({ n: '', p: 0 }); again('last'); });
 }
-const cleanOpts = g => g.opts.filter(o => (o.n || '').trim()).map(o => ({ n: o.n.trim(), p: +o.p || 0, ...(o.ins ? { ins: o.ins, q: +o.q || 1 } : {}) }));
+const cleanOpts = g => g.opts.filter(o => (o.n || '').trim()).map(o => ({ n: o.n.trim(), p: +o.p || 0, ...(o.ins ? { ins: o.ins, q: +o.q || 1 } : {}), ...(o.rec ? { rec: o.rec } : {}), ...(o.max > 0 ? { max: +o.max } : {}) }));
 
 VIEWFN.productos = el => {
   const cats = DB.list('cats').sort((a, b) => a.pos - b.pos);
@@ -582,7 +583,7 @@ function drawStockSide(side, i, ctx) {
   if (!i) { side.innerHTML = `<div class="side-empty"><b>Elegí un producto o ingrediente</b><span>para ver su stock, dónde se usa y sus últimos movimientos</span></div>`; return; }
   const { usedIn, provs, edit } = ctx, k = skState(i), u = uAbbr(i.unit);
   const mv = stockLog().filter(m => m.ins === i.id).slice(0, 8);
-  const extras = []; DB.list('mods').forEach(m => m.opts.forEach(o => { if (o.ins === i.id) extras.push(o.n); }));
+  const extras = []; DB.list('mods').forEach(m => m.opts.forEach(o => { if (o.ins === i.id || (o.rec || []).some(r => r.ins === i.id)) extras.push(o.n); }));
   const kv = (l, v, c = '') => `<div class="kv"><span>${l}</span><b class="${c}">${v}</b></div>`;
   side.innerHTML = `<div class="side-h"><span>${esc(i.name)}</span><span class="sh-a">${edit ? '<button type="button" class="btn sm" id="sedit">✎ Editar</button>' : ''}<button type="button" class="side-x" id="sx" aria-label="Cerrar">×</button></span></div>
     <div class="side-b">

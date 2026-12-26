@@ -155,6 +155,9 @@ const DEFAULT_SETTINGS = {
 
 /* ───────── pedidos: cálculos ───────── */
 const itemTotal = it => (it.p + sum(it.mods || [], m => m.p)) * it.q;
+// opciones elegidas, juntando las repetidas: la misma cerveza dos veces → "2× American ipa"
+const modLines = mods => { const m = new Map(); (mods || []).forEach(x => { const k = x.g + '\u0001' + x.n + '\u0001' + x.p; const e = m.get(k) || { n: x.n, p: x.p, q: 0 }; e.q++; m.set(k, e); }); return [...m.values()]; };
+const modQ = l => (l.q > 1 ? l.q + '× ' : '') + l.n;
 function orderCalc(o) {
   const sub = sum(o.items || [], itemTotal);
   const desc = o.desc ? (o.desc.tipo === '%' ? Math.round(sub * o.desc.v / 100) : Math.min(sub, o.desc.v)) : 0;
@@ -182,8 +185,8 @@ function finalizeOrder(o) {
   const uso = {};
   fin.items.forEach(it => {
     const p = DB.get('prods', it.pid); (p?.receta || []).forEach(r => uso[r.ins] = (uso[r.ins] || 0) + recQty(r) * it.q);
-    // los extras que tienen un ingrediente asignado también descuentan (ej: Extra cheddar → 1 feta)
-    (it.mods || []).forEach(m => { const o = DB.get('mods', m.g)?.opts?.find(x => x.n === m.n); if (o && o.ins) uso[o.ins] = (uso[o.ins] || 0) + (o.q || 1) * it.q; });
+    // los extras/opciones con ingrediente (ins) o receta propia (rec: varios ingredientes) también descuentan (ej: Extra cheddar → 1 feta)
+    (it.mods || []).forEach(m => { const o = DB.get('mods', m.g)?.opts?.find(x => x.n === m.n); if (o && o.rec) o.rec.forEach(r => uso[r.ins] = (uso[r.ins] || 0) + r.q * it.q); else if (o && o.ins) uso[o.ins] = (uso[o.ins] || 0) + (o.q || 1) * it.q; });
   });
   Object.entries(uso).forEach(([ins, q]) => moveStock(ins, -q, 'venta', orderLabel(fin)));
   (fin.pagos || []).filter(p => p.medio === 'Cuenta corriente' && fin.cliente?.id).forEach(p => DB.put('ctamov', { cli: fin.cliente.id, t: Date.now(), monto: p.monto, ref: orderLabel(fin), por: ME?.name }));
@@ -237,7 +240,7 @@ function ticketHTML(o, titulo) {
     ${titulo ? `<div class="c n">${esc(titulo)}</div><hr>` : ''}
     <div class="row"><span>${esc(orderLabel(o))}</span><span>${fecha(o.creado)} ${hhmm(o.creado)}</span></div>
     ${o.cliente?.dir ? `<div>${esc(o.cliente.dir)} ${esc(o.cliente.tel || '')}</div>` : ''}<hr>
-    ${o.items.map(it => `<div class="row"><span>${it.q} ${esc(it.n)}</span><span>${money(itemTotal(it))}</span></div>${(it.mods || []).map(m => `<div class="m">+ ${esc(m.n)}</div>`).join('')}`).join('')}
+    ${o.items.map(it => `<div class="row"><span>${it.q} ${esc(it.n)}</span><span>${money(itemTotal(it))}</span></div>${modLines(it.mods).map(l => `<div class="m">+ ${esc(modQ(l))}</div>`).join('')}`).join('')}
     <hr>${c.desc ? `<div class="row"><span>Subtotal</span><span>${money(c.sub)}</span></div><div class="row"><span>Descuento</span><span>-${money(c.desc)}</span></div>` : ''}
     ${o.envio ? `<div class="row"><span>Envío</span><span>${money(o.envio)}</span></div>` : ''}
     ${o.propina ? `<div class="row"><span>Propina</span><span>${money(o.propina)}</span></div>` : ''}
@@ -248,7 +251,7 @@ function ticketHTML(o, titulo) {
 }
 function comandaHTML(k) {
   return `<h2 class="c">${esc((k.station || 'Cocina').toUpperCase())}</h2><div class="row n"><span>${esc(k.label)}</span><span>${hhmm(k.t)}</span></div><div>${esc(k.por || '')}</div><hr>
-    ${k.items.map(it => `<div class="n">${it.q} x ${esc(it.n)}</div>${(it.mods || []).map(m => `<div class="m">+ ${esc(m.n)}</div>`).join('')}${it.nota ? `<div class="m">» ${esc(it.nota)}</div>` : ''}`).join('')}
+    ${k.items.map(it => `<div class="n">${it.q} x ${esc(it.n)}</div>${modLines(it.mods).map(l => `<div class="m">+ ${esc(modQ(l))}</div>`).join('')}${it.nota ? `<div class="m">» ${esc(it.nota)}</div>` : ''}`).join('')}
     ${k.nota ? `<hr><div>${esc(k.nota)}</div>` : ''}<hr>`;
 }
 // Cola de impresión: cualquier pantalla manda; la marcada como "impresora" imprime.
@@ -354,7 +357,7 @@ function closeMenu() { $$('.menu-pop').forEach(m => m.remove()); }
 const NAV_ORDER = ['salon', 'pedidos', 'cocina', 'caja', 'ventas', 'productos', 'clientes', 'compras', 'stock', 'reservas', 'reportes', 'personal', 'ajustes', 'inicio'];
 function shell(view, soft) {
   const ae = document.activeElement;
-  if (soft && ae && ae.matches('input,textarea,select') && ae.closest('.main')) return; // no pisar mientras escriben
+  if (soft && ae && ae.matches('input,textarea,select') && ae.closest('.main') && !ae.hasAttribute('data-live')) return; // no pisar mientras escriben (salvo el buscador del pedido, que se rearma solo)
   if (soft && $('.modal-bg')) return;
   closeMenu();
   const y = soft ? ($('.main') || {}).scrollTop : 0;
