@@ -50,7 +50,7 @@ window.SHIVOS_INSUMOS = [
   ["BLONDE", 0, 10, "Cervezas", 1]
 ];
 // bebidas y cervezas: producto de la carta → ingrediente que descuenta 1 por unidad vendida
-window.SHIVOS_VINCULOS = { 'Coca-Cola': 'Coca Cola COMUN', 'Coca-Cola sin azúcar': 'Coca Cola SIN AZUCAR', 'Agua sin gas': 'Agua sin gas SmartWater', 'Sprite': 'Sprite', 'Fanta': 'Fanta', 'Agua con gas': 'Agua con gas', 'Aquarius manzana': 'Aquarius manzana', 'Aquarius pera': 'Aquarius Pera', 'Aquarius pomelo': 'Aquarius Pomelo', 'Blonde': 'BLONDE', 'American IPA': 'AMERICAN IPA', 'AAA': 'AAA' };
+window.SHIVOS_VINCULOS = { 'Coca-Cola': 'Coca Cola COMUN', 'Coca-Cola sin azúcar': 'Coca Cola SIN AZUCAR', 'Agua sin gas': 'Agua sin gas SmartWater', 'Sprite': 'Sprite', 'Fanta': 'Fanta', 'Agua con gas': 'Agua con gas', 'Aquarius manzana': 'Aquarius manzana', 'Aquarius pera': 'Aquarius Pera', 'Aquarius pomelo': 'Aquarius Pomelo', 'Blonde': 'BLONDE', 'American IPA': 'AMERICAN IPA', 'AAA': 'AAA', 'V - Coca común': 'V - COCA COMUN', 'V - Coca zero': 'V - COCA ZERO' };
 
 window.TEMPLATES.shivos = () => {
   const cats = [
