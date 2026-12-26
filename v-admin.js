@@ -9,7 +9,7 @@ VIEWFN.productos = el => {
   const mods = DB.list('mods').sort((a, b) => a.name.localeCompare(b.name));
   const edit = can('stock');
   el.innerHTML = `<div class="page"><div class="bar"><div><h2>Carta</h2><p class="muted">${prods.filter(p => p.active !== false).length} productos activos</p></div>
-    <div class="quick">${edit ? '<button class="btn pri" id="nuevo">+ Producto</button><button class="btn" id="aum">Actualizar precios</button>' : ''}<button class="btn ghost" id="qr">Carta QR / tienda</button></div></div>
+    <div class="quick">${edit ? '<button class="btn pri" id="nuevo">+ Producto</button><button class="btn" id="aum">Actualizar precios</button><button class="btn" id="imp">Importar carta</button>' : ''}<button class="btn ghost" id="qr">Carta QR / tienda</button></div></div>
     ${tabs([['prods', 'Productos'], ['cats', 'Categorías'], ['mods', 'Opciones y extras']], cartaTab)}<div id="ct"></div></div>`;
   const C = $('#ct', el);
   if (cartaTab === 'prods') {
@@ -35,6 +35,7 @@ VIEWFN.productos = el => {
   $$('[data-tab]', el).forEach(b => b.onclick = () => { cartaTab = b.dataset.tab; render(); });
   $('#nuevo') && ($('#nuevo').onclick = () => editProd({ cat: cats[0]?.id, active: true, mods: [], station: settings().estaciones[0] }));
   $('#qr').onclick = () => showQR();
+  $('#imp') && ($('#imp').onclick = () => importCarta());
   $('#aum') && ($('#aum').onclick = () => ask('Actualizar precios', [
     { name: 'cat', label: 'Categoría', type: 'select', options: [['', 'Todas']].concat(cats.map(c => [c.id, c.name])) },
     { name: 'pct', label: 'Porcentaje (ej: 10 sube, -5 baja)', type: 'number', inputmode: 'decimal', step: 'any' },
@@ -48,6 +49,71 @@ VIEWFN.productos = el => {
     });
   }, 'Ver cambios'));
 };
+/* importar carta: pegar tabla -> vista previa con diferencias -> aplicar */
+function planCarta(rows, opt = {}) {
+  const spec = { cat: ['categoria', 'rubro', 'familia', 'seccion', 'grupo'], name: ['producto', 'nombre', 'articulo', 'item', 'plato'], price: ['precio', 'importe', 'valor', 'precio venta', 'precio de venta'], desc: ['descripcion', 'detalle', 'ingredientes'], __need: ['name', 'price'] };
+  const { col, start } = mapCols(rows, spec, rs => rs[0] && rs[0].length === 2 ? { cat: -1, name: 0, price: 1, desc: -1 } : { cat: 0, name: 1, price: 2, desc: 3 });
+  const cats = DB.list('cats'), prods = DB.list('prods');
+  const items = [], errors = [], seen = new Set();
+  rows.slice(start).forEach((r, n) => {
+    const name = (r[col.name] || '').trim(); if (!name) return;
+    const price = parseMoney(r[col.price]);
+    if (!isFinite(price) || price < 0) return errors.push(`Fila ${n + start + 1}: “${name}” no tiene un precio válido (“${r[col.price] ?? ''}”)`);
+    const cat = ((col.cat >= 0 ? r[col.cat] : '') || 'Sin categoría').trim(), desc = col.desc >= 0 ? (r[col.desc] || '').trim() : '';
+    const key = norm(cat) + '|' + norm(name);
+    if (seen.has(key)) return errors.push(`Fila ${n + start + 1}: “${name}” está repetido en ${cat}`);
+    seen.add(key);
+    const c = cats.find(x => norm(x.name) === norm(cat));
+    const ex = prods.find(p => norm(p.name) === norm(name) && c && p.cat === c.id) || prods.find(p => norm(p.name) === norm(name));
+    const kind = !ex ? 'nuevo' : ex.price !== price ? 'precio' : (opt.desc && desc && desc !== (ex.desc || '')) ? 'desc' : 'igual';
+    items.push({ cat, name, price, desc, ex, kind, newCat: !c });
+  });
+  const tocados = new Set(items.filter(i => i.ex).map(i => i.ex.id));
+  const faltan = prods.filter(p => p.active !== false && !tocados.has(p.id));
+  return { items, errors, faltan, cuenta: k => items.filter(i => i.kind === k).length };
+}
+function applyCarta(plan, opt = {}) {
+  const cats = DB.list('cats').slice(), est = settings().estaciones;
+  const catId = name => {
+    let c = cats.find(x => norm(x.name) === norm(name));
+    if (!c) { c = DB.put('cats', { name, pos: cats.length }); cats.push(c); }
+    return c.id;
+  };
+  let pos = DB.list('prods').length, n = { nuevo: 0, precio: 0, desc: 0, off: 0 };
+  plan.items.forEach(i => {
+    if (i.kind === 'nuevo') {
+      const barra = est.includes('Barra') && /bebida|cerveza|trago|vino|gaseosa|agua|cafe/.test(norm(i.cat));
+      DB.put('prods', { name: i.name, price: i.price, cat: catId(i.cat), desc: i.desc, station: barra ? 'Barra' : est[0], active: true, online: true, mods: [], receta: [], pos: pos++ }); n.nuevo++;
+    } else if (i.kind === 'precio' || i.kind === 'desc') {
+      DB.put('prods', { ...i.ex, price: i.price, ...(opt.desc && i.desc ? { desc: i.desc } : {}) }); n[i.kind === 'precio' ? 'precio' : 'desc']++;
+    }
+  });
+  if (opt.off) plan.faltan.forEach(p => { DB.put('prods', { ...p, active: false }); n.off++; });
+  return n;
+}
+function importCarta() {
+  modal(`<h3>Importar carta</h3><p class="muted">Pegá una tabla (de Excel, Google Sheets o un CSV) con las columnas <b>Categoría · Producto · Precio · Descripción</b>; la descripción es opcional. Los productos que ya existen se reconocen por el nombre y se les actualiza el precio; antes de aplicar ves todo lo que va a cambiar.</p>
+    <textarea id="ptxt" rows="7" placeholder="Categoría&#9;Producto&#9;Precio&#9;Descripción"></textarea>
+    <div class="row opts"><label class="btn sm" for="pfile">Elegir archivo CSV…</label><input type="file" id="pfile" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden>
+      <label class="ck"><input type="checkbox" id="pdesc"> Actualizar también las descripciones</label><label class="ck"><input type="checkbox" id="poff"> Pausar lo que no está en la lista</label></div>
+    <div id="pprev" class="muted"></div>
+    <div class="btns"><button class="btn ghost" data-close>Cancelar</button><button class="btn pri" id="pgo" disabled>Importar</button></div>`, (m, close) => {
+    let plan = null;
+    const calc = () => {
+      const rows = parseTable($('#ptxt', m).value); plan = rows.length ? planCarta(rows, { desc: $('#pdesc', m).checked }) : null;
+      const box = $('#pprev', m), go = $('#pgo', m);
+      if (!plan) { box.innerHTML = ''; go.disabled = true; return; }
+      const off = $('#poff', m).checked, ch = plan.items.filter(i => i.kind !== 'igual');
+      box.innerHTML = `<p><b>${plan.cuenta('nuevo')}</b> nuevos · <b>${plan.cuenta('precio')}</b> cambian de precio · ${plan.cuenta('igual')} sin cambios${plan.cuenta('desc') ? ` · ${plan.cuenta('desc')} con descripción nueva` : ''}${plan.faltan.length ? ` · <span class="${off ? 'bad' : ''}">${plan.faltan.length} activos que no están en la lista${off ? ' (se pausan)' : ' (no se tocan)'}</span>` : ''}</p>
+        ${plan.errors.length ? `<div class="warn">${plan.errors.map(esc).join('<br>')}</div>` : ''}
+        ${ch.length ? `<div class="tbl-wrap" style="max-height:34vh"><table class="tbl plain">${ch.slice(0, 300).map(i => `<tr><td>${esc(i.name)}<br><small class="muted">${esc(i.cat)}${i.newCat ? ' · categoría nueva' : ''}</small></td><td class="r">${i.kind === 'nuevo' ? '<span class="pill">Nuevo</span>' : i.kind === 'precio' ? `<span class="muted">${money(i.ex.price)}</span> → ` : '<span class="pill">Descripción</span>'}${i.kind === 'desc' ? '' : `<b>${money(i.price)}</b>`}</td></tr>`).join('')}</table></div>` : ''}`;
+      go.disabled = !ch.length && !(off && plan.faltan.length);
+    };
+    $('#ptxt', m).oninput = calc; $('#pdesc', m).onchange = calc; $('#poff', m).onchange = calc;
+    $('#pfile', m).onchange = e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { $('#ptxt', m).value = String(r.result); calc(); }; r.readAsText(f); };
+    $('#pgo', m).onclick = () => { const n = applyCarta(plan, { desc: $('#pdesc', m).checked, off: $('#poff', m).checked }); close(); toast(`Carta importada: ${n.nuevo} nuevos, ${n.precio} precios${n.off ? ', ' + n.off + ' pausados' : ''}`); };
+  });
+}
 function editProd(p) {
   const cats = DB.list('cats').sort((a, b) => a.pos - b.pos), mods = DB.list('mods'), ins = DB.list('insumos').sort((a, b) => a.name.localeCompare(b.name));
   const est = settings().estaciones;

@@ -19,6 +19,44 @@ const csv = (rows, name) => {
   const s = rows.map(r => r.map(c => { c = String(c ?? ''); return /[",;\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(';')).join('\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + s], { type: 'text/csv' })); a.download = name + '.csv'; a.click();
 };
+/* tablas pegadas desde Excel / Google Sheets o un CSV (separador tab, ; o ,; admite comillas) */
+const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+function parseTable(text) {
+  text = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
+  if (!text) return [];
+  const first = text.split('\n')[0];
+  const d = first.includes('\t') ? '\t' : (first.split(';').length > first.split(',').length ? ';' : ',');
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"' && cur === '') q = true;
+    else if (ch === d) { row.push(cur); cur = ''; }
+    else if (ch === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+    else cur += ch;
+  }
+  row.push(cur); rows.push(row);
+  return rows.map(r => r.map(x => x.trim())).filter(r => r.some(Boolean));
+}
+/* "$ 22.000" -> 22000 · "22.000,50" -> 22001 · "22,5" -> 23 · vacío -> NaN */
+function parseMoney(s) {
+  s = String(s ?? '').replace(/[^\d.,-]/g, '');
+  if (!/\d/.test(s)) return NaN;
+  const lp = s.lastIndexOf('.'), lc = s.lastIndexOf(',');
+  if (lp >= 0 && lc >= 0) { const dec = Math.max(lp, lc); s = s.slice(0, dec).replace(/[.,]/g, '') + '.' + s.slice(dec + 1); }
+  else if (lc >= 0) s = (s.length - lc - 1 === 3 ? s.replace(/,/g, '') : s.replace(',', '.'));
+  else if (lp >= 0) s = (s.length - lp - 1 === 3 || s.split('.').length > 2 ? s.replace(/\./g, '') : s);
+  return Math.round(parseFloat(s));
+}
+/* qué columna es cuál, mirando la primera fila; devuelve {col, start} */
+function mapCols(rows, spec, byDefault) {
+  if (rows.length) {
+    const h = rows[0].map(norm), col = {};
+    Object.keys(spec).forEach(k => col[k] = h.findIndex(x => spec[k].includes(x)));
+    if (spec.__need.every(k => col[k] >= 0)) return { col, start: 1 };
+  }
+  return { col: byDefault(rows), start: 0 };
+}
 function beep(kind) {
   try {
     const ac = beep.ac || (beep.ac = new (window.AudioContext || window.webkitAudioContext)());
