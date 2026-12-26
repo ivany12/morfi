@@ -2,7 +2,7 @@
 'use strict';
 
 /* ───────── clientes y cuentas corrientes ───────── */
-let cliQ = '';
+let cliQ = '', cliTab = 'lista';
 VIEWFN.clientes = el => {
   const cl = DB.list('clientes');
   const mv = DB.list('ctamov');
@@ -12,16 +12,101 @@ VIEWFN.clientes = el => {
   const deben = cl.filter(c => (saldo[c.id] || 0) > 0);
   const t = cliQ.toLowerCase();
   const list = cl.filter(c => !t || [c.nombre, c.tel, c.dir].join(' ').toLowerCase().includes(t)).sort((a, b) => (saldo[b.id] || 0) - (saldo[a.id] || 0) || (a.nombre || '').localeCompare(b.nombre || '')).slice(0, 200);
+  if (cliTab === 'camp') return campanas(el, cl, stats, saldo);
   el.innerHTML = `<div class="page"><div class="bar"><div><h2>Clientes</h2><p class="muted">${cl.length} clientes · ${deben.length} con saldo deudor ${deben.length ? '(' + money(sum(deben, c => saldo[c.id])) + ')' : ''}</p></div>
-    <div class="quick"><button class="btn pri" id="nuevo">+ Cliente</button><button class="btn" id="csv">Exportar</button></div></div>
+    <div class="quick"><button class="btn pri" id="nuevo">+ Cliente</button><button class="btn" id="imp">Importar</button><button class="btn" id="csv">Exportar</button></div></div>
+    ${tabs([['lista', 'Clientes'], ['camp', 'Campañas']], cliTab)}
     <input class="search" id="q" placeholder="Buscar por nombre, teléfono o dirección…" value="${esc(cliQ)}">
     <div class="tbl-wrap"><table class="tbl click"><tr><th>Cliente</th><th class="hide-m">Teléfono</th><th class="hide-m">Dirección</th><th class="r">Compras</th><th class="r">Saldo</th></tr>
     ${list.map(c => `<tr data-c="${c.id}"><td><b>${esc(c.nombre || '—')}</b>${c.nota ? `<br><small class="muted">${esc(c.nota)}</small>` : ''}</td><td class="hide-m">${esc(c.tel || '')}</td><td class="muted hide-m">${esc(c.dir || '')}</td><td class="r">${stats[c.id]?.n || ''}</td><td class="r ${(saldo[c.id] || 0) > 0 ? 'bad' : ''}">${saldo[c.id] ? money(saldo[c.id]) : ''}</td></tr>`).join('') || `<tr><td colspan="5">${empty('Sin clientes', 'Se cargan solos al tomar pedidos de delivery o teléfono.')}</td></tr>`}</table></div></div>`;
   const q = $('#q'); q.oninput = () => { cliQ = q.value; clearTimeout(q._t); q._t = setTimeout(() => { render(); const n = $('#q'); n && (n.focus(), n.setSelectionRange(n.value.length, n.value.length)); }, 250); };
   $('#nuevo').onclick = () => editCliente({});
+  $('#imp').onclick = () => importClientes();
+  $$('[data-tab]', el).forEach(b => b.onclick = () => { cliTab = b.dataset.tab; render(); });
   $$('[data-c]', el).forEach(r => r.onclick = () => verCliente(DB.get('clientes', r.dataset.c)));
   $('#csv').onclick = () => csv([['Nombre', 'Teléfono', 'Dirección', 'Saldo', 'Notas']].concat(cl.map(c => [c.nombre, c.tel, c.dir, saldo[c.id] || 0, c.nota || ''])), 'clientes');
 };
+/* importar clientes: pegar tabla -> vista previa -> aplicar (los datos se cargan solo desde esta pantalla) */
+const telKey = t => String(t || '').replace(/\D/g, '').slice(-8);
+function planClientes(rows) {
+  const spec = { nombre: ['nombre', 'cliente', 'nombre y apellido', 'razon social', 'apellido y nombre'], tel: ['telefono', 'tel', 'celular', 'whatsapp', 'movil', 'cel'], dir: ['direccion', 'domicilio', 'calle'], email: ['email', 'mail', 'correo', 'e-mail'], nota: ['notas', 'nota', 'observaciones', 'comentarios'], __need: ['nombre'] };
+  const { col, start } = mapCols(rows, spec, () => ({ nombre: 0, tel: 1, dir: 2, email: 3, nota: 4 }));
+  const ex = DB.list('clientes'), porTel = new Map(), porNom = new Map();
+  ex.forEach(c => { telKey(c.tel).length >= 8 && porTel.set(telKey(c.tel), c); c.nombre && porNom.set(norm(c.nombre), c); });
+  const get = (r, k) => col[k] >= 0 ? (r[col[k]] || '').trim() : '';
+  const items = [], vistos = new Set();
+  rows.slice(start).forEach(r => {
+    const d = { nombre: get(r, 'nombre'), tel: get(r, 'tel'), dir: get(r, 'dir'), email: get(r, 'email'), nota: get(r, 'nota') };
+    if (!d.nombre && !d.tel) return;
+    const k = telKey(d.tel).length >= 8 ? 't' + telKey(d.tel) : 'n' + norm(d.nombre);
+    if (vistos.has(k)) return; vistos.add(k);
+    const e = (telKey(d.tel).length >= 8 && porTel.get(telKey(d.tel))) || (!d.tel && porNom.get(norm(d.nombre))) || null;
+    const completa = e ? ['tel', 'dir', 'email', 'nota'].filter(f => d[f] && !e[f]) : [];
+    items.push({ d, e, completa, kind: !e ? 'nuevo' : completa.length ? 'completa' : 'igual' });
+  });
+  return { items, cuenta: k => items.filter(i => i.kind === k).length };
+}
+function importClientes() {
+  modal(`<h3>Importar clientes</h3><p class="muted">Pegá una tabla (de Excel, Google Sheets o un CSV) con las columnas <b>Nombre · Teléfono · Dirección · Email · Notas</b>. Los clientes que ya tenés se reconocen por el teléfono; a esos solo se les completan los datos que les faltan.</p>
+    <textarea id="ptxt" rows="7" placeholder="Nombre&#9;Teléfono&#9;Dirección"></textarea>
+    <div class="row opts"><label class="btn sm" for="pfile">Elegir archivo CSV…</label><input type="file" id="pfile" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></div>
+    <div id="pprev" class="muted"></div>
+    <div class="btns"><button class="btn ghost" data-close>Cancelar</button><button class="btn pri" id="pgo" disabled>Importar</button></div>`, (m, close) => {
+    let plan = null;
+    const calc = () => {
+      const rows = parseTable($('#ptxt', m).value); plan = rows.length ? planClientes(rows) : null;
+      const box = $('#pprev', m), go = $('#pgo', m);
+      if (!plan) { box.innerHTML = ''; go.disabled = true; return; }
+      box.innerHTML = `<p><b>${plan.cuenta('nuevo')}</b> nuevos · <b>${plan.cuenta('completa')}</b> existentes con datos para completar · ${plan.cuenta('igual')} ya estaban</p>
+        <div class="tbl-wrap" style="max-height:30vh"><table class="tbl plain">${plan.items.filter(i => i.kind !== 'igual').slice(0, 200).map(i => `<tr><td><b>${esc(i.d.nombre || '—')}</b><br><small class="muted">${esc([i.d.tel, i.d.dir].filter(Boolean).join(' · '))}</small></td><td class="r">${i.kind === 'nuevo' ? '<span class="pill">Nuevo</span>' : '<span class="pill">Completar ' + i.completa.length + '</span>'}</td></tr>`).join('')}</table></div>`;
+      go.disabled = !(plan.cuenta('nuevo') + plan.cuenta('completa'));
+    };
+    $('#ptxt', m).oninput = calc;
+    $('#pfile', m).onchange = e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { $('#ptxt', m).value = String(r.result); calc(); }; r.readAsText(f); };
+    $('#pgo', m).onclick = () => {
+      let n = 0, u = 0;
+      plan.items.forEach(i => {
+        if (i.kind === 'nuevo') { DB.put('clientes', { ...i.d, alta: Date.now(), origen: 'importado' }); n++; }
+        else if (i.kind === 'completa') { const p = {}; i.completa.forEach(f => p[f] = i.d[f]); DB.put('clientes', { ...i.e, ...p }); u++; }
+      });
+      close(); toast(`Clientes importados: ${n} nuevos${u ? ', ' + u + ' completados' : ''}`);
+    };
+  });
+}
+
+/* campañas: segmentos de clientes + mensaje de WhatsApp personalizado (se envía de a uno, tocando el botón) */
+let campSeg = 'dormidos';
+function campanas(el, cl, stats, saldo) {
+  const now = Date.now(), DIA = 864e5, conTel = c => telKey(c.tel).length >= 8;
+  const SEG = {
+    dormidos: ['No vuelven hace 30+ días', c => (stats[c.id]?.n || 0) >= 1 && now - stats[c.id].last > 30 * DIA, 'Compraron y hace más de un mes que no piden'],
+    frecuentes: ['Frecuentes', c => (stats[c.id]?.n || 0) >= 3, '3 compras o más'],
+    unavez: ['Compraron una sola vez', c => stats[c.id]?.n === 1, 'Primera compra, todavía no volvieron'],
+    nuevos: ['Nuevos (30 días)', c => c.alta && now - c.alta <= 30 * DIA, 'Se sumaron en el último mes'],
+    deudores: ['Con saldo deudor', c => (saldo[c.id] || 0) > 0, 'Cuenta corriente con deuda'],
+    todos: ['Todos con teléfono', () => true, 'Toda la base']
+  };
+  const MSG0 = { dormidos: 'Hola {nombre}! Hace rato que no te vemos por {local} y te extrañamos. ¿Te pinta una hamburguesa esta semana?', frecuentes: 'Hola {nombre}! Gracias por elegirnos siempre. Esta semana tenemos novedades en {local}, ¿te cuento?', unavez: 'Hola {nombre}! Gracias por pedir en {local}. ¿Cómo te cayó? Cuando quieras repetir, acá estamos.', nuevos: 'Hola {nombre}! Bienvenido a {local}. Cualquier cosa que necesites, escribinos por acá.', deudores: 'Hola {nombre}! Te escribimos de {local} para recordarte tu saldo pendiente de {saldo}. ¡Gracias!', todos: 'Hola {nombre}! Te escribimos de {local}.' };
+  const s = settings(), key = 'campMsg_' + campSeg;
+  const msg = local.get(key) || MSG0[campSeg];
+  const lista = cl.filter(c => conTel(c) && SEG[campSeg][1](c)).sort((a, b) => (stats[b.id]?.last || 0) - (stats[a.id]?.last || 0));
+  const hechos = new Set(local.get('campHechos_' + campSeg) || []);
+  const texto = c => msg.replace(/\{nombre\}/g, GEO.firstName(c.nombre) || 'amigo/a').replace(/\{local\}/g, s.local).replace(/\{saldo\}/g, money(saldo[c.id] || 0));
+  el.innerHTML = `<div class="page"><div class="bar"><div><h2>Clientes</h2><p class="muted">Campañas por WhatsApp</p></div></div>
+    ${tabs([['lista', 'Clientes'], ['camp', 'Campañas']], cliTab)}
+    <div class="segs">${Object.entries(SEG).map(([k, [n, f]]) => `<button class="seg-card ${k === campSeg ? 'on' : ''}" data-seg="${k}"><b>${cl.filter(c => conTel(c) && f(c)).length}</b><span>${n}</span></button>`).join('')}</div>
+    <p class="muted">${SEG[campSeg][2]}. WhatsApp no deja mandar en masa desde acá: tocás “Enviar” en cada cliente y se abre el chat con el mensaje ya escrito.</p>
+    <label>Mensaje (usa {nombre}, {local} y {saldo})<textarea id="cm" rows="3">${esc(msg)}</textarea></label>
+    <div class="row" style="margin:8px 0"><button class="btn sm ghost" id="creset">Volver al mensaje original</button><button class="btn sm" id="ccsv" ${lista.length ? '' : 'disabled'}>Exportar lista</button><span class="muted">${hechos.size ? hechos.size + ' enviados' : ''}</span></div>
+    <div class="tbl-wrap"><table class="tbl">${lista.slice(0, 300).map(c => `<tr class="${hechos.has(c.id) ? 'done' : ''}"><td><b>${esc(c.nombre || '—')}</b><br><small class="muted">${esc(c.tel)} · ${stats[c.id]?.n || 0} compras${stats[c.id]?.last ? ' · última hace ' + Math.round((now - stats[c.id].last) / DIA) + ' días' : ''}</small></td>
+      <td class="r"><a class="btn sm ${hechos.has(c.id) ? 'ghost' : 'ok'}" data-wa="${c.id}" target="_blank" rel="noopener" href="https://wa.me/${GEO.waPhone(c.tel)}?text=${encodeURIComponent(texto(c))}">${hechos.has(c.id) ? 'Enviado' : 'Enviar'}</a></td></tr>`).join('') || `<tr><td>${empty('Nadie en este grupo', 'Los grupos se arman con las compras cerradas y los clientes con teléfono.')}</td></tr>`}</table></div></div>`;
+  $$('[data-tab]', el).forEach(b => b.onclick = () => { cliTab = b.dataset.tab; render(); });
+  $$('[data-seg]', el).forEach(b => b.onclick = () => { campSeg = b.dataset.seg; render(); });
+  let t; $('#cm', el).oninput = e => { local.set(key, e.target.value); clearTimeout(t); t = setTimeout(() => { const f = $('#cm'); const pos = f.selectionStart; render(); const n = $('#cm'); n && (n.focus(), n.setSelectionRange(pos, pos)); }, 400); };
+  $('#creset', el).onclick = () => { local.set(key, null); render(); };
+  $('#ccsv', el).onclick = () => csv([['Nombre', 'Teléfono', 'Compras', 'Mensaje']].concat(lista.map(c => [c.nombre, c.tel, stats[c.id]?.n || 0, texto(c)])), 'campana-' + campSeg);
+  $$('[data-wa]', el).forEach(a => a.addEventListener('click', () => { hechos.add(a.dataset.wa); local.set('campHechos_' + campSeg, [...hechos]); setTimeout(() => { a.textContent = 'Enviado'; a.classList.remove('ok'); a.classList.add('ghost'); a.closest('tr').classList.add('done'); }, 50); }));
+}
 function editCliente(c) {
   ask(c.id ? 'Editar cliente' : 'Nuevo cliente', [{ name: 'nombre', label: 'Nombre', value: c.nombre || '' }, { name: 'tel', label: 'Teléfono', type: 'tel', value: c.tel || '' }, { name: 'dir', label: 'Dirección', value: c.dir || '' }, { name: 'email', label: 'Email', type: 'email', value: c.email || '' }, { name: 'cuit', label: 'CUIT/DNI (para facturar)', value: c.cuit || '' }, { name: 'nota', label: 'Notas (alergias, preferencias…)', value: c.nota || '' }],
     v => { if (!v.nombre.trim() && !v.tel.trim()) return false; DB.put('clientes', { ...c, ...v, alta: c.alta || Date.now() }); });

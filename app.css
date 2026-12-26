@@ -287,7 +287,17 @@ input[type=date],input[type=time],input[type=datetime-local]{background:var(--bg
 .presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:12px 0}
 .presets .btn{display:flex;justify-content:space-between;gap:10px;align-items:center;text-align:left}
 [hidden]{display:none!important}
-.modal textarea{display:block;width:100%;box-sizing:border-box;border:1px solid var(--line2);border-radius:var(--r);padding:10px 12px;background:var(--bg2);color:var(--tx);font:13px/1.4 var(--font);resize:vertical;margin:8px 0}
+.page textarea,.modal textarea{display:block;width:100%;box-sizing:border-box;border:1px solid var(--line2);border-radius:var(--r);padding:10px 12px;background:var(--bg2);color:var(--tx);font:13px/1.4 var(--font);resize:vertical;margin:8px 0}
 .modal .row.opts{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:4px 0 10px}
 .modal .row.opts label.btn{cursor:pointer}
 .modal .warn{color:var(--warn);font-size:12px;margin:6px 0;line-height:1.5}
+
+/* campañas */
+.segs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:14px 0 8px}
+.seg-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg2);cursor:pointer}
+.seg-card b{font:700 26px/1 var(--fcn)}.seg-card span{font-size:12px;color:var(--mut)}
+.seg-card.on{border-color:var(--tx);box-shadow:inset 3px 0 0 var(--acc)}
+.tbl tr.done{opacity:.55}
+
+.page label>textarea{margin-top:6px}
+.page>label{display:block;font-size:12px;color:var(--mut)}
