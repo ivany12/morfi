@@ -346,7 +346,7 @@ VIEWFN.orden = el => {
         ${o.pagoPref ? `<span class="pill">Paga con: ${esc(o.pagoPref)}</span>` : ''}${o.nota ? `<span class="nota">» ${esc(o.nota)}</span>` : ''}</div>
       <div class="items">${o.items.map((it, i) => `<div class="it ${it.sent ? 'sent' : ''}">
         <div class="qty">${closed ? `<b>${it.q}</b>` : `<button data-q="${i}" data-d="-1" aria-label="menos">−</button><b>${it.q}</b><button data-q="${i}" data-d="1" aria-label="más">+</button>`}</div>
-        <div class="it-n" data-edit="${i}">${esc(it.n)}${(it.mods || []).map(m => `<small>+ ${esc(m.n)}${m.p ? ' ' + money(m.p) : ''}</small>`).join('')}${it.nota ? `<small class="nota">» ${esc(it.nota)}</small>` : ''}</div>
+        <div class="it-n" data-edit="${i}">${esc(it.n)}${(it.mods || []).map(m => `<small>+ ${esc(m.n)}${m.p ? ' ' + money(m.p) : ''}</small>`).join('')}${it.nota ? `<small class="nota">» ${esc(it.nota)}</small>` : ''}${closed || it.sent ? '' : '<span class="xbtn">＋ extra</span>'}</div>
         <div class="it-p">${money(itemTotal(it))}${it.sent ? '<small>enviado</small>' : ''}</div></div>`).join('') || empty('Sin productos', 'Tocá los productos de la carta para agregarlos')}</div>
       <div class="tot">
         ${c.desc || o.envio || o.propina ? `<div class="row"><span>Subtotal</span><span>${money(c.sub)}</span></div>` : ''}
@@ -402,8 +402,10 @@ VIEWFN.orden = el => {
       toast('+ ' + p.name + (promo ? ' · ' + promo.nombre : ''));
     };
     if (p.libre) return ask(p.name, [{ name: 'n', label: 'Descripción', value: '' }, { name: 'p', label: 'Precio', type: 'number', inputmode: 'numeric' }], v => { if (!+v.p) return false; push([], v.n, 1, +v.p); }, 'Agregar');
-    if (!groups.length) return push([], '');
-    itemOptions(p, groups, [], '', push);
+    // como en Fudo: se suma al toque. Los extras se agregan después, tocando el renglón del pedido.
+    const oblig = groups.filter(g => g.min > 0);
+    if (!oblig.length) return push([], '');
+    itemOptions(p, oblig, [], '', push);
   };
 
   $$('[data-q]', el).forEach(b => b.onclick = () => {
@@ -417,7 +419,8 @@ VIEWFN.orden = el => {
     if (it.sent) return toast('Ya se envió a cocina');
     const p = DB.get('prods', it.pid) || { name: it.n, price: it.p, mods: [] };
     const groups = (p.mods || []).map(id => DB.get('mods', id)).filter(Boolean);
-    itemOptions(p, groups, it.mods || [], it.nota, (mods, nota) => { it.mods = mods; it.nota = nota; DB.put('orders', cur); });
+    const idx = +d.dataset.edit;
+    itemOptions(p, groups, it.mods || [], it.nota, (mods, nota) => { it.mods = mods; it.nota = nota; DB.put('orders', cur); }, () => { cur.items.splice(idx, 1); DB.put('orders', cur); });
   });
   $('#send').onclick = () => sendKitchen(DB.get('orders', o.id));
   $('#cuenta').onclick = () => { const cur = DB.get('orders', o.id); save({ cuenta: true }); queuePrint(ticketHTML(cur, 'PRECUENTA'), 'ticket'); };
@@ -469,7 +472,7 @@ VIEWFN.orden = el => {
   $('#cobrar') && ($('#cobrar').onclick = () => cobrar(o.id));
 };
 
-function itemOptions(p, groups, sel, nota, done) {
+function itemOptions(p, groups, sel, nota, done, onDel) {
   const has = (g, n) => sel.some(m => m.g === g.id && m.n === n);
   let qty = 1;
   modal(`<h3>${esc(p.name)} <span class="muted">${money(p.price)}</span></h3>${p.desc ? `<p class="muted">${esc(p.desc)}</p>` : ''}
@@ -477,7 +480,8 @@ function itemOptions(p, groups, sel, nota, done) {
       ${g.opts.map(op => `<button type="button" class="opt ${has(g, op.n) ? 'on' : ''}" data-n="${esc(op.n)}" data-p="${op.p}">${esc(op.n)}${op.p ? ` <small>+${money(op.p)}</small>` : ''}</button>`).join('')}</div></div>`).join('')}
     <label class="form">Aclaración<input id="it-nota" value="${esc(nota)}" placeholder="Ej: sin cebolla, bien cocida"></label>
     ${sel.length || nota ? '' : '<div class="row qtyrow"><span>Cantidad</span><div class="qty"><button type="button" id="qm">−</button><b id="qv">1</b><button type="button" id="qp">+</button></div></div>'}
-    <div class="btns"><button class="btn ghost" data-close>Cancelar</button><button class="btn pri" id="ok">Agregar</button></div>`, (m, close) => {
+    <div class="btns">${onDel ? '<button class="btn ghost danger-t" id="quitar" style="margin-right:auto">Quitar</button>' : ''}<button class="btn ghost" data-close>Cancelar</button><button class="btn pri" id="ok">${onDel ? 'Listo' : 'Agregar'}</button></div>`, (m, close) => {
+    $('#quitar', m) && ($('#quitar', m).onclick = () => { close(); onDel(); });
     $$('.grp', m).forEach(gEl => {
       const g = groups.find(x => x.id === gEl.dataset.g);
       $$('.opt', gEl).forEach(b => b.onclick = () => {
