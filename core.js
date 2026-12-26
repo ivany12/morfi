@@ -208,6 +208,8 @@ function zonaTables(z, zi, all) {
   return Array.from({ length: z.mesas || 0 }, (_, i) => ({ n: pre + (i + 1), r: Math.floor(i / 6), c: i % 6, shape: 'sq', size: 'l' }));
 }
 const allTables = (s = settings()) => s.zonas.flatMap((z, zi) => zonaTables(z, zi, s.zonas).map(t => t.n));
+/* clave de teléfono: últimos 8 dígitos (ignora +54, 9, 0 y 15) */
+const telKey = t => String(t || '').replace(/\D/g, '').slice(-8);
 const saldoCliente = id => sum(DB.list('ctamov').filter(m => m.cli === id), m => m.monto);
 
 /* ───────── impresión (80 mm) ───────── */

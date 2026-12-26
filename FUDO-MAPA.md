@@ -63,3 +63,12 @@ Las pantallas de **Productos, Ventas y Mesas** no se abrieron desde el navegador
 **Cómo quedó en Morfi** (pestaña Stock): Existencias · Movimientos · Consumo · Desperdicios · Recetas · Lista de compras. El stock se descuenta al cerrar la venta, según la receta del producto y los extras que tengan ingrediente asignado.
 
 Pendiente: las recetas de las hamburguesas (qué ingredientes lleva cada una). En Fudo están dentro de “Productos”, que no abre en la sesión de Claude.
+
+## Migración de datos desde Fudo (26/12, solo lectura en Fudo)
+
+Se copió a la base privada de Morfi (no al repo): carta y precios (63 precios actualizados, 26 productos nuevos, extras con sus precios), 40 ingredientes con stock y mínimo, **1.535 clientes** (1.607 fichas de Fudo; las repetidas con mismo teléfono y mismo nombre se unieron) con su historial de compras (cantidad, total gastado y última compra, que suman a las estadísticas y segmentos), 3 proveedores y los 22 gastos cargados en Fudo en diciembre.
+
+- Los teléfonos quedan sin +54 ni 9; al tomar un pedido el cliente se reconoce por los últimos 8 dígitos, venga como venga escrito el número.
+- Los clientes con descuento en Fudo (7) quedan con una nota "Descuento en Fudo: X%". Las cuentas corrientes de Fudo estaban todas en $0.
+- No se copiaron: el historial de ventas (la pantalla de Ventas de Fudo no abre en la sesión de Claude), las recetas de cada producto ni el contenido de los grupos de modificadores (Fudo solo los referencia por id), ni usuarios/PIN.
+- Medios de pago: los de Fudo (Efectivo, Qr, Transferencia, Online Rappi, Online Pedidos Ya, Efectivo Pedidos Ya, Tarjeta) ya están cubiertos por los de Morfi. Propina sugerida: 10 %, igual que Fudo.

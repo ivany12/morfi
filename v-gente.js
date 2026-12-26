@@ -9,6 +9,7 @@ VIEWFN.clientes = el => {
   const mv = DB.list('ctamov');
   const saldo = {}; mv.forEach(m => saldo[m.cli] = (saldo[m.cli] || 0) + m.monto);
   const stats = {}; DB.list('orders').filter(o => o.cliente?.id).forEach(o => { const s = stats[o.cliente.id] = stats[o.cliente.id] || { n: 0, t: 0, last: 0 }; if (o.estado === 'cerrada') { s.n++; s.t += orderCalc(o).total; s.last = Math.max(s.last, o.creado); } });
+  cl.forEach(c => { if (c.hist) { const s = stats[c.id] = stats[c.id] || { n: 0, t: 0, last: 0 }; s.n += c.hist.n || 0; s.t += c.hist.t || 0; s.last = Math.max(s.last, c.hist.last || 0); } });
   if (cliTab === 'camp') return campanas(el, cl, stats, saldo);
   const now = Date.now();
   const segOf = c => { const s = stats[c.id] || { n: 0, last: 0 }; if (s.n && now - s.last > 60 * DIA) return 'dormido'; if (s.n >= 5) return 'fiel'; if (s.n >= 2) return 'regular'; if (now - (c.alta || 0) < 30 * DIA) return 'nuevo'; return ''; };
@@ -81,7 +82,6 @@ function drawCliSide(side, stats, saldoMap, segOf) {
   $('#cargo', side).onclick = () => ask('Cargo / ajuste a ' + c.nombre, [{ name: 'monto', label: 'Monto (+ suma deuda, − descuenta)', type: 'number' }, { name: 'nota', label: 'Concepto' }], v => { if (!+v.monto) return false; DB.put('ctamov', { cli: c.id, t: Date.now(), monto: +v.monto, nota: v.nota, por: ME.name }); });
 }
 /* importar clientes: pegar tabla -> vista previa -> aplicar (los datos se cargan solo desde esta pantalla) */
-const telKey = t => String(t || '').replace(/\D/g, '').slice(-8);
 function planClientes(rows) {
   const spec = { nombre: ['nombre', 'cliente', 'nombre y apellido', 'razon social', 'apellido y nombre'], tel: ['telefono', 'tel', 'celular', 'whatsapp', 'movil', 'cel'], dir: ['direccion', 'domicilio', 'calle'], email: ['email', 'mail', 'correo', 'e-mail'], nota: ['notas', 'nota', 'observaciones', 'comentarios'], __need: ['nombre'] };
   const { col, start } = mapCols(rows, spec, () => ({ nombre: 0, tel: 1, dir: 2, email: 3, nota: 4 }));

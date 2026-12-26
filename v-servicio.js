@@ -196,7 +196,7 @@ const FLOW = ['nuevo', 'cocina', 'listo', 'camino', 'entregado'];
 const FLOWN = { nuevo: 'Nuevos', cocina: 'En preparación', listo: 'Listos', camino: 'En camino' };
 function clienteFields(c = {}) {
   const cl = DB.list('clientes');
-  return [{ type: 'html', html: `<datalist id="dl-cli">${cl.slice(0, 500).map(x => `<option value="${esc(x.tel || '')}">${esc(x.nombre)} · ${esc(x.dir || '')}</option>`).join('')}</datalist>` },
+  return [{ type: 'html', html: `<datalist id="dl-cli">${cl.slice(0, 2500).map(x => `<option value="${esc(x.tel || '')}">${esc(x.nombre)} · ${esc(x.dir || '')}</option>`).join('')}</datalist>` },
     { name: 'tel', label: 'Teléfono (busca clientes)', type: 'tel', list: 'dl-cli', value: c.tel || '' },
     { name: 'nombre', label: 'Nombre', value: c.nombre || '' },
     { name: 'dir', label: 'Dirección (vacío = retira en el local)', value: c.dir || '' }];
@@ -204,14 +204,15 @@ function clienteFields(c = {}) {
 function bindClienteLookup(m) {
   const tel = $('[name=tel]', m); if (!tel) return;
   tel.addEventListener('input', () => {
-    const c = DB.list('clientes').find(x => x.tel && x.tel === tel.value.trim());
+    const k = telKey(tel.value); if (k.length < 8) return;
+    const c = DB.list('clientes').find(x => x.tel && telKey(x.tel) === k);
     if (c) { $('[name=nombre]', m).value = c.nombre || ''; const d = $('[name=dir]', m); if (d) d.value = c.dir || ''; toast('Cliente encontrado: ' + c.nombre); }
   });
 }
 function upsertCliente(v) {
   if (!v.nombre && !v.tel) return null;
-  let c = v.tel ? DB.list('clientes').find(x => x.tel === v.tel.trim()) : null;
-  c = DB.put('clientes', { ...(c || { alta: Date.now() }), nombre: v.nombre || c?.nombre || '', tel: (v.tel || '').trim(), dir: v.dir || c?.dir || '' });
+  let c = telKey(v.tel).length >= 8 ? DB.list('clientes').find(x => x.tel && telKey(x.tel) === telKey(v.tel)) : null;
+  c = DB.put('clientes', { ...(c || { alta: Date.now() }), nombre: v.nombre || c?.nombre || '', tel: c && telKey(c.tel) === telKey(v.tel) ? c.tel : (v.tel || '').trim(), dir: v.dir || c?.dir || '' });
   return { id: c.id, nombre: c.nombre, tel: c.tel, dir: c.dir };
 }
 VIEWFN.pedidos = el => {
