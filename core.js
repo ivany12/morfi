@@ -299,24 +299,40 @@ function render(soft) {
   if (!allowed.includes(route.v)) return go(allowed[0]);
   shell(VIEWFN[route.v], soft);
 }
+const PRIMARY = ['inicio', 'salon', 'pedidos', 'cocina', 'reservas', 'caja', 'ventas'];
+const logoHTML = (s, big) => /shivo/i.test(s.local || '') ? `<a class="logo${big ? ' big' : ''}" href="#">SHIVO'S</a>` : `<a class="logo plain${big ? ' big' : ''}" href="#">${esc(s.local || 'Gestión')}</a>`;
+function closeMenu() { $$('.menu-pop').forEach(m => m.remove()); }
 function shell(view, soft) {
   const ae = document.activeElement;
   if (soft && ae && ae.matches('input,textarea,select') && ae.closest('.main')) return; // no pisar mientras escriben
   if (soft && $('.modal-bg')) return;
+  closeMenu();
   const y = soft ? ($('.main') || {}).scrollTop : 0;
   const s = settings();
   const kdsN = DB.list('kds').filter(k => k.estado === 'pendiente').length;
   const inN = DB.list('inbox').filter(i => i.estado === 'nuevo').length;
   const res = DB.list('reservas').filter(r => r.fecha === dayKey(Date.now()) && ['pendiente', 'confirmada'].includes(r.estado)).length;
   const badge = { cocina: kdsN, pedidos: inN, reservas: res };
-  const nav = ROLES[ME.role].views.map(v => `<a href="#${v}" class="${route.v === v || (route.v === 'orden' && v === 'salon') ? 'on' : ''}">${icon(VIEWS[v][1])}<span>${VIEWS[v][0]}</span>${badge[v] ? `<b class="badge ${v === 'pedidos' ? 'hot' : ''}">${badge[v]}</b>` : ''}</a>`).join('');
-  app.innerHTML = `<aside class="side"><div class="brand"><span class="dot"></span><div><b>${esc(s.local)}</b><small>Morfi</small></div></div><nav class="nav">${nav}</nav>
-    <button class="me" id="me"><span class="av">${esc((ME.name || '?')[0])}</span><span><b>${esc(ME.name)}</b><small>${ROLES[ME.role].name} · salir</small></span></button></aside>
-    <main class="main"></main>`;
+  const allowed = ROLES[ME.role].views, cur = route.v === 'orden' ? 'salon' : route.v;
+  const prim = allowed.filter(v => PRIMARY.includes(v)), more = allowed.filter(v => !PRIMARY.includes(v));
+  const tab = v => `<a href="#${v}" class="${cur === v ? 'on' : ''}">${VIEWS[v][0]}${badge[v] ? `<b class="badge ${v === 'pedidos' ? 'hot' : ''}">${badge[v]}</b>` : ''}</a>`;
+  const caja = openCash();
+  app.innerHTML = `<header class="top">${logoHTML(s)}<nav class="tnav">${prim.map(tab).join('')}${more.length ? `<button class="tab ${more.includes(cur) ? 'on' : ''}" id="more">${more.includes(cur) ? VIEWS[cur][0] : 'Gestión'} <i class="car"></i></button>` : ''}</nav>
+    <div class="tright">${allowed.includes('caja') ? `<a class="cajast ${caja ? 'on' : ''}" href="#caja"><i></i><span>${caja ? 'Caja abierta' : 'Caja cerrada'}</span></a>` : ''}<span class="clock" id="clk">${hhmm(Date.now())}</span>
+    <button class="me" id="me"><span class="av">${esc((ME.name || '?')[0])}</span><span><b>${esc(ME.name)}</b><small>${ROLES[ME.role].name}</small></span></button></div></header><main class="main"></main>`;
   $('#me').onclick = () => confirmBox('¿Cerrar sesión de ' + ME.name + '?', () => { ME = null; sessionStorage.removeItem('morfi_me'); render(); }, 'Salir');
+  const mb = $('#more');
+  if (mb) mb.onclick = e => {
+    e.stopPropagation(); const had = $('.menu-pop'); closeMenu(); if (had) return;
+    const r = mb.getBoundingClientRect(), m = document.createElement('div');
+    m.className = 'menu-pop'; m.style.left = Math.max(0, Math.min(r.left, innerWidth - 210)) + 'px'; m.style.top = r.bottom + 'px';
+    m.innerHTML = more.map(v => `<a href="#${v}" class="${cur === v ? 'on' : ''}">${VIEWS[v][0]}</a>`).join('');
+    document.body.appendChild(m); setTimeout(() => document.addEventListener('click', closeMenu, { once: true }), 0);
+  };
   view($('.main'));
   if (y) $('.main').scrollTop = y;
 }
+setInterval(() => { const c = $('#clk'); if (c) c.textContent = hhmm(Date.now()); }, 20000);
 
 /* ───────── ingreso con PIN + fichaje ───────── */
 function viewLogin() {
@@ -324,7 +340,7 @@ function viewLogin() {
   const users = DB.list('users').filter(u => u.active !== false).sort((a, b) => a.name.localeCompare(b.name));
   let sel = null, pin = '', modo = 'entrar';
   app.innerHTML = `<div class="login"><div class="login-box">
-    <div class="brand big"><span class="dot"></span><div><b>${esc(s.local)}</b><small>Elegí quién sos</small></div></div>
+    <div class="brandrow">${logoHTML(s, true)}<small>Elegí quién sos</small></div>
     <div class="who">${users.map(u => { const on = DB.list('fichajes').some(f => f.user === u.id && !f.out); return `<button class="user" data-u="${u.id}"><span class="av">${esc(u.name[0])}</span>${esc(u.name)}<small>${ROLES[u.role]?.name || ''}${on ? ' · <i class="ok">en turno</i>' : ''}</small></button>`; }).join('')}</div>
     <div class="pinpad hide"><div class="seg sm" id="modo"><button data-m="entrar" class="on">Entrar</button><button data-m="fichar">Fichar entrada/salida</button></div>
     <div class="dots"></div>
@@ -388,7 +404,7 @@ function publishMenu() {
 let seenInbox = null, seenKds = null;
 BUS.on('inbox', () => {
   const ids = DB.list('inbox').filter(i => i.estado === 'nuevo').map(i => i.id);
-  if (seenInbox && ids.some(id => !seenInbox.includes(id)) && ME) { beep('online'); toast('🛎 Nuevo pedido online'); }
+  if (seenInbox && ids.some(id => !seenInbox.includes(id)) && ME) { beep('online'); toast('Nuevo pedido online'); }
   seenInbox = ids;
 });
 BUS.on('kds', () => {

@@ -1,8 +1,91 @@
 /* Morfi · servicio: salón, pedidos, pedido/mesa, cobro, cocina */
 'use strict';
 
-/* ───────── salón: plano por zonas (como el local real) ───────── */
-let zonaSel = 0, planEdit = false, moving = null, salonVista = null;
+/* ───────── salón: el local en realidad aumentada (vista isométrica) + lista ───────── */
+let zonaSel = 0, planEdit = false, moving = null, salonVista = null, arRot = null;
+const shade = (hex, f) => '#' + [1, 3, 5].map(i => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f))).toString(16).padStart(2, '0')).join('');
+// Dibuja el piso de la zona en isométrico, con mesas y sillas en su lugar real y una etiqueta flotante anclada a cada mesa.
+function arScene(z, tables, info, rot, accent) {
+  const U = 64, TH = .5, SL = .07, C = .93, S = .45, M = .55, T = .2, RX = Math.SQRT2 * C, RY = Math.SQRT2 * S;
+  const cols = Math.max(1, z.cols || 0, ...tables.map(t => t.c + 1)), rows = Math.max(1, z.rows || 0, ...tables.map(t => t.r + 1));
+  const [W, H] = rot % 2 ? [rows, cols] : [cols, rows];
+  const rp = (x, y) => rot === 1 ? [rows - y, x] : rot === 2 ? [cols - x, rows - y] : rot === 3 ? [y, cols - x] : [x, y];
+  const P = (x, y, zz = 0) => [(x - y) * C * U, (x + y) * S * U - zz * U];
+  const pt = (x, y, zz) => P(x, y, zz).map(v => v.toFixed(1)).join(',');
+  const PAL = { free: ['#ecece7', '#bdbdb5', '#96968f'], busy: [accent, shade(accent, .8), shade(accent, .62)], bill: ['#ff8a1f', '#cf6f19', '#a05413'], res: ['#a9bad2', '#8497b2', '#667892'] };
+  const CH = ['#4a4a46', '#32312f', '#232220'];
+  const box = (x0, y0, x1, y1, z0, z1, col, cls) =>
+    `<polygon points="${pt(x0, y1, z0)} ${pt(x1, y1, z0)} ${pt(x1, y1, z1)} ${pt(x0, y1, z1)}" fill="${col[1]}"/>` +
+    `<polygon points="${pt(x1, y0, z0)} ${pt(x1, y1, z0)} ${pt(x1, y1, z1)} ${pt(x1, y0, z1)}" fill="${col[2]}"/>` +
+    `<polygon points="${pt(x0, y0, z1)} ${pt(x1, y0, z1)} ${pt(x1, y1, z1)} ${pt(x0, y1, z1)}" fill="${col[0]}"${cls ? ` class="${cls}"` : ''}/>`;
+  const items = tables.map(t => {
+    const [cx, cy] = rp(t.c + .5, t.r + .5), small = t.size === 's', half = small ? .3 : .42;
+    const dirs = small ? (rot % 2 ? [[0, -1], [0, 1]] : [[-1, 0], [1, 0]]) : [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    return { t, cx, cy, half, round: t.shape === 'rd', I: info(t), chairs: dirs.map(([dx, dy]) => ({ x: cx + dx * (half + .2), y: cy + dy * (half + .2), dx, dy })) };
+  });
+  const chairSvg = (ch, lit) => {
+    const s = .11, seat = box(ch.x - s, ch.y - s, ch.x + s, ch.y + s, 0, .26, CH);
+    const o = .085, w = .025;
+    const back = ch.dx ? box(ch.x + ch.dx * o - w, ch.y - s, ch.x + ch.dx * o + w, ch.y + s, 0, .5, CH) : box(ch.x - s, ch.y + ch.dy * o - w, ch.x + s, ch.y + ch.dy * o + w, 0, .5, CH);
+    // persona sentada: cuerpo y cabeza en el color del estado de la mesa
+    let who = '';
+    if (lit) { const [bx, by] = P(ch.x, ch.y, .4), [hx, hy] = P(ch.x, ch.y, .66); who = `<g stroke="rgba(0,0,0,.45)" stroke-width=".8"><ellipse cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" rx="6.5" ry="9" fill="${lit[1]}"/><circle cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" r="5" fill="${lit[0]}"/></g>`; }
+    return ch.dx + ch.dy < 0 ? back + seat + who : seat + who + back;
+  };
+  const tableSvg = it => {
+    const col = PAL[it.I.st], r = it.half;
+    let g = `<g class="ar-t" data-m="${esc(it.t.n)}">` + box(it.cx - .06, it.cy - .06, it.cx + .06, it.cy + .06, 0, TH - SL, CH);
+    if (it.round) {
+      const [px, py] = P(it.cx, it.cy, TH), rx = r * RX * U, ry = r * RY * U, t = SL * U;
+      g += `<path d="M${px - rx},${py} L${px - rx},${py + t} A${rx},${ry} 0 0 0 ${px + rx},${py + t} L${px + rx},${py} Z" fill="${col[1]}"/><ellipse class="tp" cx="${px}" cy="${py}" rx="${rx}" ry="${ry}" fill="${col[0]}"/>`;
+    } else g += box(it.cx - r, it.cy - r, it.cx + r, it.cy + r, TH - SL, TH, col, 'tp');
+    return g + '</g>';
+  };
+  const order = [];
+  items.forEach(it => {
+    // las sillas ocupadas (según personas de la mesa) se iluminan con el color del estado
+    const sentados = it.I.o ? (it.I.o.pax || 1) : 0, orden = it.chairs.map((c, i) => i).sort((p, q) => (it.chairs[q].x + it.chairs[q].y) - (it.chairs[p].x + it.chairs[p].y));
+    it.chairs.forEach((ch, i) => order.push({ k: ch.x + ch.y, svg: chairSvg(ch, orden.indexOf(i) < sentados ? PAL[it.I.st] : null) }));
+    order.push({ k: it.cx + it.cy + .001, it });
+  });
+  order.sort((a, b) => a.k - b.k);
+  // piso
+  const fl = [[-M, -M], [W + M, -M], [W + M, H + M], [-M, H + M]];
+  let floor = `<polygon points="${pt(W + M, -M, 0)} ${pt(W + M, H + M, 0)} ${pt(W + M, H + M, -T)} ${pt(W + M, -M, -T)}" fill="#0f0f0e"/><polygon points="${pt(-M, H + M, 0)} ${pt(W + M, H + M, 0)} ${pt(W + M, H + M, -T)} ${pt(-M, H + M, -T)}" fill="#171715"/>` +
+    `<polygon points="${fl.map(p => pt(p[0], p[1], 0)).join(' ')}" fill="#1d1d1b" stroke="#3a3a37" stroke-width="1"/>`;
+  let grid = '';
+  for (let i = 0; i <= W; i++) grid += `<line x1="${P(i, 0)[0]}" y1="${P(i, 0)[1]}" x2="${P(i, H)[0]}" y2="${P(i, H)[1]}"/>`;
+  for (let j = 0; j <= H; j++) grid += `<line x1="${P(0, j)[0]}" y1="${P(0, j)[1]}" x2="${P(W, j)[0]}" y2="${P(W, j)[1]}"/>`;
+  floor += `<g stroke="rgba(255,255,255,.07)" stroke-width="1">${grid}</g>`;
+  const br = .55; // esquinas tipo visor
+  floor += `<g fill="none" stroke="${accent}" stroke-width="2.2" stroke-linecap="square">${fl.map(([x, y], i) => { const sx = x < 0 ? 1 : -1, sy = y < 0 ? 1 : -1; return `<polyline points="${pt(x + sx * br, y, 0)} ${pt(x, y, 0)} ${pt(x, y + sy * br, 0)}"/>`; }).join('')}</g>`;
+  // sombras y alertas sobre el piso
+  items.forEach(it => {
+    const r = it.half + .06, o = .07;
+    if (it.round) { const [px, py] = P(it.cx + o, it.cy + o, 0); floor += `<ellipse cx="${px}" cy="${py}" rx="${r * RX * U}" ry="${r * RY * U}" fill="rgba(0,0,0,.45)"/>`; }
+    else floor += `<polygon points="${pt(it.cx - r + o, it.cy - r + o, 0)} ${pt(it.cx + r + o, it.cy - r + o, 0)} ${pt(it.cx + r + o, it.cy + r + o, 0)} ${pt(it.cx - r + o, it.cy + r + o, 0)}" fill="rgba(0,0,0,.45)"/>`;
+    if (it.I.st === 'bill' || (it.I.st === 'busy' && it.I.m > 45)) { const [px, py] = P(it.cx, it.cy, 0); floor += `<ellipse class="ar-pulse" cx="${px}" cy="${py}" rx="${(it.half + .55) * RX * U}" ry="${(it.half + .55) * RY * U}" fill="none" stroke="${it.I.st === 'bill' ? '#ff8a1f' : '#ff4d3d'}" stroke-width="2.5"/>`; }
+  });
+  // cuerpo, líneas guía y etiquetas
+  let body = '', leaders = '', labels = '';
+  const xs = [], ys = [];
+  fl.forEach(([x, y]) => [0, -T].forEach(zz => { const [a, b] = P(x, y, zz); xs.push(a); ys.push(b); }));
+  order.forEach(o => { if (o.it) { const [a, b] = P(o.it.cx, o.it.cy, TH + .95); xs.push(a - 46, a + 46); ys.push(b - 34); } });
+  const vx = Math.min(...xs) - 14, vy = Math.min(...ys) - 44, vw = Math.max(...xs) + 14 - vx, vh = Math.max(...ys) + 16 - vy;
+  order.forEach((o, idx) => {
+    if (!o.it) { body += o.svg; return; }
+    const it = o.it, I = it.I;
+    body += `<g stroke="rgba(0,0,0,.35)" stroke-width=".7" stroke-linejoin="round">${tableSvg(it)}</g>`;
+    const free = I.st === 'free', [tx, ty] = P(it.cx, it.cy, TH), [ax, ay] = P(it.cx, it.cy, TH + (free ? .42 : .85));
+    const lc = { free: '#8a8a82', busy: accent, bill: '#ff8a1f', res: '#a9bad2' }[I.st];
+    leaders += `<line x1="${tx.toFixed(1)}" y1="${ty.toFixed(1)}" x2="${ax.toFixed(1)}" y2="${ay.toFixed(1)}" stroke="${lc}" stroke-width="1.4"/><circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="3" fill="${lc}"/>`;
+    const late = I.st === 'busy' && I.m > 45;
+    const inner = I.st === 'busy' || I.st === 'bill' ? `<span class="i"><b>${money(I.c.total)}</b><em>${I.st === 'bill' ? 'CUENTA · ' : ''}${I.m} min${I.o.pax ? ' · ' + I.o.pax + 'p' : ''}</em></span>` : I.st === 'res' ? `<span class="i"><b>${esc(I.r.hora)}</b><em>${esc(I.r.nombre)}</em></span>` : '';
+    labels += `<button class="ar-lbl ${I.st}${late ? ' late' : ''}" data-m="${esc(it.t.n)}" style="left:${((ax - vx) / vw * 100).toFixed(3)}%;top:${((ay - vy) / vh * 100).toFixed(3)}%;z-index:${10 + idx}" aria-label="Mesa ${esc(it.t.n)}"><span class="n">${esc(it.t.n)}</span>${inner}</button>`;
+  });
+  return { vw, vh, svg: `<svg viewBox="${vx.toFixed(1)} ${vy.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Plano del local">${floor}${body}${leaders}</svg>`, labels };
+}
+
 VIEWFN.salon = el => {
   const s = settings();
   const zonas = s.zonas.length ? s.zonas : [{ name: 'Salón', tables: [] }];
@@ -13,32 +96,47 @@ VIEWFN.salon = el => {
   const tot = sum(abiertas, o => orderCalc(o).total);
   const z = zonas[zonaSel];
   const tables = zonaTables(z, zonaSel, zonas);
-  const vista = salonVista || local.get('salonVista') || (innerWidth < 600 ? 'lista' : 'plano');
-  const cols = Math.max(1, z.cols || 0, ...tables.map(t => t.c + 1)) + (planEdit ? 1 : 0);
-  const rows = Math.max(1, z.rows || 0, ...tables.map(t => t.r + 1)) + (planEdit ? 1 : 0);
-  const busyIn = zz => zonaTables(zz, zonas.indexOf(zz), zonas).filter(t => abiertas.some(o => o.mesa === t.n)).length;
-  const cell = t => {
+  let vista = salonVista || local.get('salonVista') || (innerWidth < 600 ? 'lista' : 'plano');
+  if (vista !== 'lista') vista = 'plano';
+  if (arRot == null) arRot = +local.get('arRot') || 0;
+  const info = t => {
     const o = abiertas.find(x => x.mesa === t.n);
-    const r = !o && resHoy.find(x => x.mesa === t.n);
-    const c = o ? orderCalc(o) : null;
-    return `<button class="mesa ${t.shape === 'rd' ? 'rd' : ''} ${t.size === 's' ? 'sm' : ''} ${o ? (o.cuenta ? 'bill' : 'busy') : r ? 'res' : ''} ${moving === t.n ? 'moving' : ''}" data-m="${esc(t.n)}" style="grid-row:${t.r + 1};grid-column:${t.c + 1}">
-      <b>${esc(t.n)}</b>${o ? `<strong>${money(c.total)}</strong><small>${mins(o.creado)}′${o.pax ? ' · ' + o.pax + 'p' : ''}</small>` : r ? `<small>${esc(r.hora)} ${esc(r.nombre)}</small>` : ''}</button>`;
+    if (o) return { st: o.cuenta ? 'bill' : 'busy', o, c: orderCalc(o), m: mins(o.creado) };
+    const r = resHoy.find(x => x.mesa === t.n);
+    return r ? { st: 'res', r } : { st: 'free' };
   };
-  let grid = '';
-  if (vista === 'plano' || planEdit) {
+  const busyIn = zz => zonaTables(zz, zonas.indexOf(zz), zonas).filter(t => abiertas.some(o => o.mesa === t.n)).length;
+  let main = '';
+  if (planEdit) {
+    const cols = Math.max(1, z.cols || 0, ...tables.map(t => t.c + 1)) + 1, rows = Math.max(1, z.rows || 0, ...tables.map(t => t.r + 1)) + 1;
+    const cell = t => `<button class="mesa ${t.shape === 'rd' ? 'rd' : ''} ${t.size === 's' ? 'sm' : ''} ${moving === t.n ? 'moving' : ''}" data-m="${esc(t.n)}" style="grid-row:${t.r + 1};grid-column:${t.c + 1}"><b>${esc(t.n)}</b></button>`;
     const empties = [];
-    if (planEdit) for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (!tables.some(t => t.r === r && t.c === c)) empties.push(`<button class="slot" data-r="${r}" data-c="${c}" style="grid-row:${r + 1};grid-column:${c + 1}">${moving ? 'mover acá' : '+'}</button>`);
-    grid = `<div class="plano ${planEdit ? 'edit' : ''}" style="--c:${cols};--r:${rows}">${tables.map(cell).join('')}${empties.join('')}${planEdit ? '' : Array.from({ length: rows }, (_, r) => `<i style="grid-row:${r + 1};grid-column:1"></i>`).join('')}</div>`;
-  } else grid = `<div class="mesas">${tables.slice().sort((a, b) => String(a.n).localeCompare(String(b.n), 'es', { numeric: true })).map(t => cell({ ...t, r: -1 }).replace(/style="[^"]*"/, '')).join('')}</div>`;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (!tables.some(t => t.r === r && t.c === c)) empties.push(`<button class="slot" data-r="${r}" data-c="${c}" style="grid-row:${r + 1};grid-column:${c + 1}">${moving ? 'mover acá' : '+'}</button>`);
+    main = `<div class="plano edit" style="--c:${cols};--r:${rows}">${tables.map(cell).join('')}${empties.join('')}</div>`;
+  } else if (vista === 'plano') {
+    if (!tables.length) main = empty('Esta zona no tiene mesas', can('stock') ? 'Tocá “Editar plano” para armarla.' : '');
+    else {
+      const sc = arScene(z, tables, info, arRot, s.color || '#f1bb00');
+      main = `<div class="ar"><div class="ar-hud"><b>${esc(z.name)}</b><span>${tables.length} mesas · ${busyIn(z)} ocupadas</span></div><div class="ar-tools"><button id="rot">Girar vista</button></div>
+        <div class="ar-wrap" style="aspect-ratio:${sc.vw.toFixed(1)}/${sc.vh.toFixed(1)};width:min(100%,calc((100vh - 232px) * ${(sc.vw / sc.vh).toFixed(4)}))">${sc.svg}${sc.labels}</div></div>
+        <div class="legend"><span><i class="lg free"></i>Libre</span><span><i class="lg busy"></i>Ocupada</span><span><i class="lg bill"></i>Pidió la cuenta</span><span><i class="lg res"></i>Reservada</span><span>Aro rojo: más de 45 min</span></div>`;
+    }
+  } else {
+    const lst = zonas.flatMap((zz, zi) => zonaTables(zz, zi, zonas).map(t => ({ t, zn: zz.name, I: info(t) })))
+      .sort((a, b) => (a.I.st === 'free') - (b.I.st === 'free') || String(a.t.n).localeCompare(String(b.t.n), 'es', { numeric: true }));
+    const EST = { free: 'Libre', busy: 'Ocupada', bill: 'Pidió la cuenta', res: 'Reservada' };
+    main = `<div class="tbl-wrap"><table class="tbl click vlist"><tr><th>Mesa</th><th>Zona</th><th>Estado</th><th class="hide-m">Mozo</th><th class="r hide-m">Pers.</th><th class="r">Tiempo</th><th class="r">Total</th></tr>
+      ${lst.map(({ t, zn, I }) => `<tr data-m="${esc(t.n)}" class="${I.st === 'free' ? 'anul' : ''}"><td class="n">${esc(t.n)}</td><td>${esc(zn)}</td><td>${I.st === 'bill' ? '<span class="pill warn">Cuenta</span>' : I.st === 'busy' ? '<span class="pill ok">Ocupada</span>' : I.st === 'res' ? '<span class="pill">Reservada ' + esc(I.r.hora) + '</span>' : 'Libre'}</td><td class="hide-m">${esc(I.o?.mozo || '')}</td><td class="r hide-m">${I.o?.pax || ''}</td><td class="r">${I.o ? I.m + ' min' : ''}</td><td class="r">${I.o ? '<b>' + money(I.c.total) + '</b>' : ''}</td></tr>`).join('')}</table></div>`;
+  }
   el.innerHTML = `<div class="page"><div class="bar"><div><h2>Salón</h2><p class="muted">${abiertas.length} mesas abiertas · ${money(tot)} en curso${resHoy.length ? ` · ${resHoy.length} reservas hoy` : ''}</p></div>
     <div class="quick">${planEdit ? '<button class="btn" id="zadd">+ Zona</button><button class="btn" id="zren">Renombrar zona</button><button class="btn ghost danger-t" id="zdel">Borrar zona</button><button class="btn pri" id="pdone">Listo</button>'
-      : `${tabs([['plano', 'Plano'], ['lista', 'Lista']], vista, 'vista')}${can('stock') ? '<button class="btn ghost" id="pedit">Editar plano</button>' : ''}`}</div></div>
-    <div class="zonetabs">${zonas.map((zz, i) => `<button class="${i === zonaSel ? 'on' : ''}" data-z="${i}">${esc(zz.name)}${busyIn(zz) ? ` <b>${busyIn(zz)}</b>` : ''}</button>`).join('')}</div>
+      : `<div class="seg in">${[['plano', 'Local'], ['lista', 'Lista']].map(([k, l]) => `<button class="${k === vista ? 'on' : ''}" data-vista="${k}">${l}</button>`).join('')}</div>${can('stock') ? '<button class="btn" id="pedit">Editar plano</button>' : ''}`}</div></div>
+    ${vista === 'lista' && !planEdit ? '' : `<div class="zonetabs">${zonas.map((zz, i) => `<button class="${i === zonaSel ? 'on' : ''}" data-z="${i}">${esc(zz.name)}${busyIn(zz) ? ` <b>${busyIn(zz)}</b>` : ''}</button>`).join('')}</div>`}
     ${planEdit ? `<p class="hint">${moving ? `Tocá el lugar vacío adonde va la mesa ${esc(moving)}.` : 'Tocá un “+” para agregar una mesa, o una mesa para cambiarle número, forma o lugar.'}</p>` : ''}
-    ${tables.length || planEdit ? grid : empty('Esta zona no tiene mesas', can('stock') ? 'Tocá “Editar plano” para armarla.' : '')}
-    ${planEdit ? '' : '<div class="legend"><span><i class="lg free"></i>Libre</span><span><i class="lg busy"></i>Ocupada</span><span><i class="lg bill"></i>Pidió la cuenta</span><span><i class="lg res"></i>Reservada</span></div>'}</div>`;
+    ${main}</div>`;
   $$('[data-z]', el).forEach(b => b.onclick = () => { zonaSel = +b.dataset.z; moving = null; render(); });
   $$('[data-vista]', el).forEach(b => b.onclick = () => { salonVista = b.dataset.vista; local.set('salonVista', salonVista); render(); });
+  $('#rot') && ($('#rot').onclick = () => { arRot = (arRot + 1) % 4; local.set('arRot', arRot); render(); });
   const saveZonas = nz => DB.put('settings', { ...settings(), id: 'main', zonas: nz });
   const curZonas = () => settings().zonas.map((zz, i) => ({ name: zz.name, cols: zz.cols, rows: zz.rows, tables: zonaTables(zz, i, settings().zonas).map(t => ({ ...t })) }));
   const nameTaken = (n, except) => allTables().some(x => x === n && x !== except);
@@ -80,7 +178,7 @@ VIEWFN.salon = el => {
     });
     return;
   }
-  $$('.mesa', el).forEach(b => b.onclick = () => {
+  $$('[data-m]', el).forEach(b => b.onclick = () => {
     const m = b.dataset.m;
     const o = abiertas.find(x => x.mesa === m);
     if (o) return go('orden', o.id);
@@ -122,8 +220,8 @@ VIEWFN.pedidos = el => {
   const os = DB.list('orders').filter(o => o.tipo !== 'mesa' && o.estado !== 'anulada' && (o.estado === 'abierta' || (o.etapa !== 'entregado' && dayKey(o.creado) === hoy))).sort((a, b) => a.creado - b.creado);
   const inbox = DB.list('inbox').filter(i => i.estado === 'nuevo').sort((a, b) => a.t - b.t);
   el.innerHTML = `<div class="page"><div class="bar"><div><h2>Pedidos</h2><p class="muted">${os.length} activos</p></div><div class="quick">${s.canales.map(c => `<button class="btn" data-c="${esc(c)}">+ ${esc(c)}</button>`).join('')}</div></div>
-    ${inbox.length ? `<section class="inbox"><h3>🛎 Pedidos online por aceptar</h3>${inbox.map(i => `<div class="card in">
-      <div class="row"><b>${esc(i.cliente?.nombre || '')} · ${i.tipo === 'delivery' ? 'Delivery' : i.tipo === 'mesa' ? 'Mesa ' + esc(i.mesa) : 'Retira'}</b><span class="muted">${hhmm(i.t)} · ${mins(i.t)}′</span></div>
+    ${inbox.length ? `<section class="inbox"><h3>Pedidos online por aceptar</h3>${inbox.map(i => `<div class="card in">
+      <div class="row"><b>${esc(i.cliente?.nombre || '')} · ${i.tipo === 'delivery' ? 'Delivery' : i.tipo === 'mesa' ? 'Mesa ' + esc(i.mesa) : 'Retira'}</b><span class="muted">${hhmm(i.t)} · ${mins(i.t)} min</span></div>
       <div class="muted">${esc(i.cliente?.tel || '')} ${esc(i.cliente?.dir || '')}</div>
       <div>${i.items.map(it => `${it.q}× ${esc(it.n)}${(it.mods || []).length ? ' (' + it.mods.map(m => esc(m.n)).join(', ') + ')' : ''}${it.nota ? ' «' + esc(it.nota) + '»' : ''}`).join('<br>')}</div>
       ${i.nota ? `<div class="nota">» ${esc(i.nota)}</div>` : ''}
@@ -132,10 +230,10 @@ VIEWFN.pedidos = el => {
     const l = os.filter(o => (o.etapa || 'nuevo') === st);
     return `<section class="col"><h3>${FLOWN[st]} <span>${l.length}</span></h3>${l.map(o => {
       const c = orderCalc(o);
-      const next = st === 'nuevo' ? 'A preparar →' : st === 'cocina' ? 'Listo →' : st === 'listo' ? (o.cliente?.dir ? 'Despachar →' : 'Entregado ✓') : 'Entregado ✓';
-      return `<div class="card ord" data-o="${o.id}"><div class="row"><b>#${o.num} ${esc(o.canal)}</b><span class="t ${mins(o.creado) > 40 ? 'late' : ''}">${mins(o.creado)}′</span></div>
-        <div>${esc(o.cliente?.nombre || '')}${o.ref ? ' · app #' + esc(o.ref) : ''}</div>${o.cliente?.dir ? `<div class="muted">📍 ${esc(o.cliente.dir)}</div>` : ''}
-        ${o.repartidor ? `<div class="muted">🛵 ${esc(o.repartidor)}${o.entregaT ? ' · ✓ entregó' : ''}</div>` : ''}${o.linkEnviado ? '<div class="muted">🔗 link de seguimiento enviado</div>' : ''}
+      const next = st === 'nuevo' ? 'A preparar →' : st === 'cocina' ? 'Listo →' : st === 'listo' ? (o.cliente?.dir ? 'Despachar →' : 'Entregado') : 'Entregado';
+      return `<div class="card ord" data-o="${o.id}"><div class="row"><b>#${o.num} ${esc(o.canal)}</b><span class="t ${mins(o.creado) > 40 ? 'late' : ''}">${mins(o.creado)} min</span></div>
+        <div>${esc(o.cliente?.nombre || '')}${o.ref ? ' · app #' + esc(o.ref) : ''}</div>${o.cliente?.dir ? `<div class="muted">${esc(o.cliente.dir)}</div>` : ''}
+        ${o.repartidor ? `<div class="muted">Repartidor: ${esc(o.repartidor)}${o.entregaT ? ' · entregó' : ''}</div>` : ''}${o.linkEnviado ? '<div class="muted">link de seguimiento enviado</div>' : ''}
         <div class="row"><span class="muted">${sum(o.items, i => i.q)} ítems · ${money(c.total)}</span>${o.items.length ? (c.resta <= 0 ? '<span class="pill ok">pagado</span>' : '<span class="pill warn">a cobrar</span>') : ''}</div>
         <div class="act">${o.cliente?.dir && o.cliente?.tel ? `<button class="btn sm" data-trk="${o.id}">${o.track ? 'Reenviar link' : 'Enviar link'}</button>` : ''}<button class="btn sm ${st === 'camino' || next.includes('✓') ? 'pri' : ''}" data-next="${o.id}">${next}</button></div></div>`;
     }).join('') || '<p class="muted pad">—</p>'}</section>`;
@@ -238,18 +336,18 @@ VIEWFN.orden = el => {
       <div class="bar tight"><button class="btn ghost sm" id="back">← Volver</button><h2>${esc(orderLabel(o))}</h2></div>
       ${closed ? empty('Pedido ' + o.estado, o.estado === 'cerrada' ? 'Cobrado ' + fecha(o.cerrado) + ' ' + hhmm(o.cerrado) + (o.cobro ? ' por ' + o.cobro : '') : o.motivo || '') : `
       <input class="search" id="q" placeholder="Buscar producto…" autocomplete="off">
-      <div class="chips">${fav.length ? `<button class="chip ${catSel === 'fav' ? 'on' : ''}" data-cat="fav">★ Favoritos</button>` : ''}${cats.filter(ct => prods.some(p => p.cat === ct.id)).map(ct => `<button class="chip ${ct.id === catSel ? 'on' : ''}" data-cat="${ct.id}">${esc(ct.name)}</button>`).join('')}</div>
+      <div class="chips">${fav.length ? `<button class="chip ${catSel === 'fav' ? 'on' : ''}" data-cat="fav">Favoritos</button>` : ''}${cats.filter(ct => prods.some(p => p.cat === ct.id)).map(ct => `<button class="chip ${ct.id === catSel ? 'on' : ''}" data-cat="${ct.id}">${esc(ct.name)}</button>`).join('')}</div>
       <div class="prods" id="prods"></div>`}
     </section>
     <section class="ticket">
       <div class="tk-head"><b>${esc(orderLabel(o))}</b><span class="muted">${o.pax ? o.pax + ' pers · ' : ''}abierto ${hhmm(o.creado)} · ${esc(o.mozo || o.por)}</span>
-        ${o.cliente && (o.cliente.tel || o.cliente.dir) ? `<span class="muted">${esc(o.cliente.tel || '')} ${o.cliente.dir ? '· 📍 ' + esc(o.cliente.dir) : ''}</span>` : ''}
+        ${o.cliente && (o.cliente.tel || o.cliente.dir) ? `<span class="muted">${esc(o.cliente.tel || '')} ${o.cliente.dir ? '· ' + esc(o.cliente.dir) : ''}</span>` : ''}
         ${o.cliente?.id && saldoCliente(o.cliente.id) > 0 ? `<span class="pill warn">Debe ${money(saldoCliente(o.cliente.id))}</span>` : ''}
         ${o.pagoPref ? `<span class="pill">Paga con: ${esc(o.pagoPref)}</span>` : ''}${o.nota ? `<span class="nota">» ${esc(o.nota)}</span>` : ''}</div>
       <div class="items">${o.items.map((it, i) => `<div class="it ${it.sent ? 'sent' : ''}">
         <div class="qty">${closed ? `<b>${it.q}</b>` : `<button data-q="${i}" data-d="-1" aria-label="menos">−</button><b>${it.q}</b><button data-q="${i}" data-d="1" aria-label="más">+</button>`}</div>
         <div class="it-n" data-edit="${i}">${esc(it.n)}${(it.mods || []).map(m => `<small>+ ${esc(m.n)}${m.p ? ' ' + money(m.p) : ''}</small>`).join('')}${it.nota ? `<small class="nota">» ${esc(it.nota)}</small>` : ''}</div>
-        <div class="it-p">${money(itemTotal(it))}${it.sent ? '<small>✓ enviado</small>' : ''}</div></div>`).join('') || empty('Sin productos', 'Tocá los productos de la carta para agregarlos')}</div>
+        <div class="it-p">${money(itemTotal(it))}${it.sent ? '<small>enviado</small>' : ''}</div></div>`).join('') || empty('Sin productos', 'Tocá los productos de la carta para agregarlos')}</div>
       <div class="tot">
         ${c.desc || o.envio || o.propina ? `<div class="row"><span>Subtotal</span><span>${money(c.sub)}</span></div>` : ''}
         ${c.desc ? `<div class="row"><span>Descuento ${o.desc.tipo === '%' ? o.desc.v + '%' : ''}</span><span>−${money(c.desc)}</span></div>` : ''}
@@ -428,7 +526,7 @@ function cobrar(id, entregar) {
     const drawTot = () => { const t = tot(); $('#pt', m).innerHTML = `<div class="row big"><span>Total</span><span>${money(t.total)}</span></div><div class="row ${t.resta > 0 ? 'warn' : 'ok'}"><span>${t.resta > 0 ? 'Falta' : 'Vuelto'}</span><span>${money(Math.abs(t.resta))}</span></div>`; };
     const draw = () => {
       drawTot();
-      $('#pl', m).innerHTML = pagos.map((p, i) => `<div class="row payrow"><span>${esc(p.medio)}${i < prev ? ' <small class="muted">(ya pagado)</small>' : ''}</span>${i < prev ? `<b>${money(p.monto)}</b>` : `<input inputmode="numeric" data-i="${i}" value="${p.monto}"><button class="btn ghost sm" data-x="${i}">✕</button>`}</div>`).join('');
+      $('#pl', m).innerHTML = pagos.map((p, i) => `<div class="row payrow"><span>${esc(p.medio)}${i < prev ? ' <small class="muted">(ya pagado)</small>' : ''}</span>${i < prev ? `<b>${money(p.monto)}</b>` : `<input inputmode="numeric" data-i="${i}" value="${p.monto}"><button class="btn ghost sm" data-x="${i}">×</button>`}</div>`).join('');
       $$('[data-i]', m).forEach(inp => inp.oninput = () => { pagos[+inp.dataset.i].monto = +inp.value.replace(/\D/g, '') || 0; drawTot(); });
       $$('[data-x]', m).forEach(b => b.onclick = () => { pagos.splice(+b.dataset.x, 1); draw(); });
     };
@@ -458,7 +556,7 @@ function cobrar(id, entregar) {
       if (cur.tipo === 'mesa' || entregar || cur.etapa === 'entregado' || (cur.etapa === 'listo' && !cur.cliente?.dir)) { finalizeOrder({ ...fin, etapa: cur.tipo === 'mesa' ? undefined : 'entregado' }); }
       else DB.put('orders', fin);
       if (local.get('autoTicket') !== false) queuePrint(ticketHTML(DB.get('orders', id)), 'ticket');
-      toast('Cobrado ✓' + (pagos.find(p => p.vuelto) ? ' · vuelto ' + money(pagos.find(p => p.vuelto).vuelto) : ''));
+      toast('Cobrado' + (pagos.find(p => p.vuelto) ? ' · vuelto ' + money(pagos.find(p => p.vuelto).vuelto) : ''));
       if (cur.tipo === 'mesa') go('salon');
     };
     draw();
@@ -478,12 +576,12 @@ VIEWFN.cocina = el => {
   el.innerHTML = `<div class="page kitchen"><div class="bar"><div><h2>Cocina</h2><p class="muted">${ks.length} comandas · ${avg != null ? 'promedio ' + avg + ' min' : ''}</p></div>
     ${tabs([['Todas', 'Todas']].concat(est.map(e => [e, e])), sel, 'st')}</div>
     ${Object.keys(prod).length ? `<div class="prodsum">${Object.entries(prod).sort((a, b) => b[1] - a[1]).map(([n, q]) => `<span><b>${q}</b> ${esc(n)}</span>`).join('')}</div>` : ''}
-    <div class="kds">${ks.map(k => `<div class="kc ${mins(k.t) > 20 ? 'late' : mins(k.t) > 12 ? 'warn' : ''}"><div class="kh"><b>${esc(k.label)}</b><span>${mins(k.t)}′</span></div>
+    <div class="kds">${ks.map(k => `<div class="kc ${mins(k.t) > 20 ? 'late' : mins(k.t) > 12 ? 'warn' : ''}"><div class="kh"><b>${esc(k.label)}</b><span>${mins(k.t)} min</span></div>
       <div class="kmeta">${esc(k.station || '')} · ${esc(k.por || '')} · ${hhmm(k.t)}</div>
       <div class="ki">${k.items.map((it, i) => `<div class="kit ${(k.hechos || []).includes(i) ? 'done' : ''}" data-k="${k.id}" data-i="${i}"><b>${it.q}</b> ${esc(it.n)}${(it.mods || []).map(m => `<small>+ ${esc(m.n)}</small>`).join('')}${it.nota ? `<small class="nota">» ${esc(it.nota)}</small>` : ''}</div>`).join('')}
       ${k.nota ? `<div class="kit nota">${esc(k.nota)}</div>` : ''}</div>
-      <button class="btn pri wide" data-ok="${k.id}">Listo ✓</button></div>`).join('') || empty('Nada pendiente', 'Las comandas aparecen acá al instante')}</div>
-    ${done.length ? `<h3>Últimos listos</h3><div class="done-list">${done.map(k => `<button class="chip" data-back="${k.id}">${esc(k.label)} · ${hhmm(k.listo)} ↺</button>`).join('')}</div>` : ''}</div>`;
+      <button class="btn pri wide" data-ok="${k.id}">Listo</button></div>`).join('') || empty('Nada pendiente', 'Las comandas aparecen acá al instante')}</div>
+    ${done.length ? `<h3>Últimos listos</h3><div class="done-list">${done.map(k => `<button class="chip" data-back="${k.id}">${esc(k.label)} · ${hhmm(k.listo)} volver</button>`).join('')}</div>` : ''}</div>`;
   $$('[data-st]', el).forEach(b => b.onclick = () => { local.set('kdsStation', b.dataset.st); render(); });
   $$('.kit[data-k]', el).forEach(d => d.onclick = () => {
     const k = DB.get('kds', d.dataset.k), i = +d.dataset.i; const h = k.hechos || [];

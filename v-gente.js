@@ -197,7 +197,7 @@ VIEWFN.ajustes = el => {
     $('#printer').onchange = e => { local.set('printer', e.target.checked); toast(e.target.checked ? 'Este dispositivo imprime' : 'Ya no imprime'); printerLoop(); };
     $('#auto').onchange = e => local.set('autoTicket', e.target.checked);
     $('#pc').onchange = e => local.set('printComandas', e.target.checked);
-    $('#test').onclick = () => printHTML(`<h1>${esc(s.local)}</h1><div class="c">Prueba de impresión ✓</div><hr><div class="c">${new Date().toLocaleString('es-AR')}</div>`);
+    $('#test').onclick = () => printHTML(`<h1>${esc(s.local)}</h1><div class="c">Prueba de impresión</div><hr><div class="c">${new Date().toLocaleString('es-AR')}</div>`);
     $$('[data-th]', C).forEach(b => b.onclick = () => { local.set('theme', b.dataset.th === 'auto' ? null : b.dataset.th); applyTheme(); render(); });
   }
   if (ajTab === 'cuenta') {

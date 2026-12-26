@@ -76,7 +76,7 @@ function login() {
 }
 function alertBox(t) { const a = document.querySelector('.gate-msg'); if (a) a.textContent = t; }
 function landing() {
-  appEl().innerHTML = `<div class="landing"><header class="l-top"><div class="brand"><span class="dot"></span><div><b>Morfi</b><small>Gestión gastronómica</small></div></div><button class="btn ghost" id="g2">Ingresar</button></header>
+  appEl().innerHTML = `<div class="landing"><header class="l-top"><span class="logo plain">Gestión gastronómica</span><button class="btn ghost" id="g2">Ingresar</button></header>
     <section class="l-hero"><h1>Tu restaurante, en una sola pantalla.</h1><p>Salón, pedidos, delivery, cocina, caja, stock, compras, clientes, reservas, personal y tu propia tienda online sin comisiones. En la tablet, en el celu y en la compu, sincronizado al instante y funcionando aunque se corte internet.</p>
     <div class="quick c"><button class="btn pri big" id="g">Entrar con Google</button><a class="btn big" href="?demo=1">Probar la demo</a></div><p class="gate-msg muted"></p></section>
     <section class="l-feat">${[
@@ -94,7 +94,7 @@ function landing() {
 }
 function gate(html) { appEl().innerHTML = `<div class="login"><div class="login-box gate">${html}</div></div>`; }
 async function chooser(list) {
-  gate(`<div class="brand big"><span class="dot"></span><div><b>Elegí el local</b><small>${esc2(email())}</small></div></div>
+  gate(`<div class="brandrow"><span class="logo plain big">Elegí el local</span><small>${esc2(email())}</small></div>
     <div class="who">${list.map(t => `<button class="user" data-t="${t.id}"><span class="av">${esc2((t.name || '?')[0])}</span>${esc2(t.name)}<small>${t.owner === email() ? 'dueño' : 'acceso compartido'}</small></button>`).join('')}</div>
     <div class="quick c" style="margin-top:18px"><button class="btn" id="new">+ Crear otro local</button><button class="btn ghost" id="out">Salir</button></div>`);
   document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => openTenant(list.find(t => t.id === b.dataset.t)));
@@ -103,7 +103,7 @@ async function chooser(list) {
 }
 function wizard() {
   const isIvan = email() === 'ivanyacar@gmail.com';
-  gate(`<div class="brand big"><span class="dot"></span><div><b>Creá tu local</b><small>${esc2(email())}</small></div></div>
+  gate(`<div class="brandrow"><span class="logo plain big">Creá tu local</span><small>${esc2(email())}</small></div>
     <form class="form" id="wz">
       <label>Nombre del local<input name="name" required value="${isIvan ? "Shivo's" : ''}" placeholder="Ej: La Esquina"></label>
       <label>Carta para empezar<select name="tpl">${isIvan ? '<option value="shivos">Carta de Shivo\'s (importada de Fudo)</option>' : ''}<option value="demo">Carta de ejemplo (para ver cómo funciona)</option><option value="vacio">Vacía (la cargo yo)</option></select></label>

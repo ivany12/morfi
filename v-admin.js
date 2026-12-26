@@ -13,7 +13,7 @@ VIEWFN.productos = el => {
     ${tabs([['prods', 'Productos'], ['cats', 'Categorías'], ['mods', 'Opciones y extras']], cartaTab)}<div id="ct"></div></div>`;
   const C = $('#ct', el);
   if (cartaTab === 'prods') {
-    C.innerHTML = `<input class="search" id="q" placeholder="Buscar producto…">${cats.map(c => { const l = prods.filter(p => p.cat === c.id); return l.length ? `<section class="pcat"><h3>${esc(c.name)} <span class="muted">${l.length}</span></h3><div class="tbl-wrap"><table class="tbl click">${l.map(p => { const cost = prodCost(p); return `<tr data-p="${p.id}" class="${p.active === false ? 'anul' : ''}"><td>${p.fav ? '★ ' : ''}<b>${esc(p.name)}</b>${p.active === false ? ' <span class="pill">pausado</span>' : ''}${p.online === false ? ' <span class="pill">no online</span>' : ''}<br><small class="muted">${esc(p.desc || '')}</small></td><td class="muted hide-m">${esc(p.station || '')}</td><td class="r muted hide-m">${cost ? 'costo ' + money(cost) + ' · ' + Math.round((p.price - cost) / p.price * 100) + '%' : ''}</td><td class="r"><b>${money(p.price)}</b></td></tr>`; }).join('')}</table></div></section>` : ''; }).join('')}
+    C.innerHTML = `<input class="search" id="q" placeholder="Buscar producto…">${cats.map(c => { const l = prods.filter(p => p.cat === c.id); return l.length ? `<section class="pcat"><h3>${esc(c.name)} <span class="muted">${l.length}</span></h3><div class="tbl-wrap"><table class="tbl click">${l.map(p => { const cost = prodCost(p); return `<tr data-p="${p.id}" class="${p.active === false ? 'anul' : ''}"><td>${p.fav ? '<span class="pill">Fav</span> ' : ''}<b>${esc(p.name)}</b>${p.active === false ? ' <span class="pill">pausado</span>' : ''}${p.online === false ? ' <span class="pill">no online</span>' : ''}<br><small class="muted">${esc(p.desc || '')}</small></td><td class="muted hide-m">${esc(p.station || '')}</td><td class="r muted hide-m">${cost ? 'costo ' + money(cost) + ' · ' + Math.round((p.price - cost) / p.price * 100) + '%' : ''}</td><td class="r"><b>${money(p.price)}</b></td></tr>`; }).join('')}</table></div></section>` : ''; }).join('')}
       ${prods.some(p => !cats.find(c => c.id === p.cat)) ? '<p class="warn">Hay productos sin categoría.</p>' : ''}`;
     $('#q').oninput = e => { const t = e.target.value.toLowerCase(); $$('tr[data-p]', C).forEach(r => r.style.display = r.textContent.toLowerCase().includes(t) ? '' : 'none'); };
     $$('[data-p]', C).forEach(r => r.onclick = () => edit ? editProd(DB.get('prods', r.dataset.p)) : null);
@@ -67,7 +67,7 @@ function editProd(p) {
     <div class="btns full">${isNew ? '' : '<button type="button" class="btn ghost danger-t" id="del">Borrar</button><button type="button" class="btn ghost" id="dup">Duplicar</button>'}<button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri">Guardar</button></div></form>`, (m, close) => {
     const drawRec = () => {
       const cost = sum(receta, r => (DB.get('insumos', r.ins)?.costo || 0) * r.qty);
-      $('#rec', m).innerHTML = receta.map((r, i) => { const x = DB.get('insumos', r.ins); return `<div class="row rec"><span>${esc(x?.name || '?')}</span><span class="muted">${num(r.qty)} ${esc(x?.unit || '')} · ${money((x?.costo || 0) * r.qty)}</span><button type="button" class="btn ghost sm" data-rx="${i}">✕</button></div>`; }).join('') + (receta.length ? `<div class="row"><b>Costo</b><b>${money(cost)}</b></div>` : '');
+      $('#rec', m).innerHTML = receta.map((r, i) => { const x = DB.get('insumos', r.ins); return `<div class="row rec"><span>${esc(x?.name || '?')}</span><span class="muted">${num(r.qty)} ${esc(x?.unit || '')} · ${money((x?.costo || 0) * r.qty)}</span><button type="button" class="btn ghost sm" data-rx="${i}">×</button></div>`; }).join('') + (receta.length ? `<div class="row"><b>Costo</b><b>${money(cost)}</b></div>` : '');
       $$('[data-rx]', m).forEach(b => b.onclick = () => { receta.splice(+b.dataset.rx, 1); drawRec(); });
     };
     drawRec();
@@ -89,7 +89,7 @@ function editMod(g) {
     <h4>Opciones</h4><div id="ol"></div><button type="button" class="btn sm" id="oadd">+ Opción</button>
     <div class="btns">${g.id ? '<button type="button" class="btn ghost danger-t" id="del">Borrar</button>' : ''}<button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri">Guardar</button></div></form>`, (m, close) => {
     const draw = () => {
-      $('#ol', m).innerHTML = opts.map((o, i) => `<div class="row optrow"><input data-on="${i}" value="${esc(o.n)}" placeholder="Opción"><input data-op="${i}" type="number" inputmode="numeric" value="${o.p || 0}" style="max-width:110px"><button type="button" class="btn ghost sm" data-ox="${i}">✕</button></div>`).join('');
+      $('#ol', m).innerHTML = opts.map((o, i) => `<div class="row optrow"><input data-on="${i}" value="${esc(o.n)}" placeholder="Opción"><input data-op="${i}" type="number" inputmode="numeric" value="${o.p || 0}" style="max-width:110px"><button type="button" class="btn ghost sm" data-ox="${i}">×</button></div>`).join('');
       $$('[data-on]', m).forEach(x => x.oninput = () => opts[+x.dataset.on].n = x.value);
       $$('[data-op]', m).forEach(x => x.oninput = () => opts[+x.dataset.op].p = +x.value || 0);
       $$('[data-ox]', m).forEach(x => x.onclick = () => { opts.splice(+x.dataset.ox, 1); draw(); });
@@ -250,7 +250,7 @@ function editCompra(c) {
     <label>Fecha<input name="fecha" type="date" value="${dayKey(c.t || Date.now())}" ${ro ? 'readonly' : ''}></label>
     <div class="btns full">${ro && can('anular') ? '<button type="button" class="btn ghost danger-t" id="del">Borrar</button>' : ''}<button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri">Guardar</button></div></form>`, (m, close) => {
     const draw = () => {
-      $('#ci', m).innerHTML = items.map((it, i) => { const x = DB.get('insumos', it.ins); return `<div class="row rec"><span>${esc(x?.name || it.n || '?')}</span><span class="muted">${num(it.qty)} ${esc(x?.unit || '')} · ${money(it.costo * it.qty)} (${money(it.costo)}/${esc(x?.unit || 'u')})</span>${ro ? '' : `<button type="button" class="btn ghost sm" data-x="${i}">✕</button>`}</div>`; }).join('');
+      $('#ci', m).innerHTML = items.map((it, i) => { const x = DB.get('insumos', it.ins); return `<div class="row rec"><span>${esc(x?.name || it.n || '?')}</span><span class="muted">${num(it.qty)} ${esc(x?.unit || '')} · ${money(it.costo * it.qty)} (${money(it.costo)}/${esc(x?.unit || 'u')})</span>${ro ? '' : `<button type="button" class="btn ghost sm" data-x="${i}">×</button>`}</div>`; }).join('');
       $$('[data-x]', m).forEach(b => b.onclick = () => { items.splice(+b.dataset.x, 1); draw(); });
       if (!ro && items.length) $('[name=total]', m).value = Math.round(sum(items, i => i.costo * i.qty));
     };
