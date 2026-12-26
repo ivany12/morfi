@@ -421,7 +421,17 @@ VIEWFN.orden = el => {
   });
   $('#send').onclick = () => sendKitchen(DB.get('orders', o.id));
   $('#cuenta').onclick = () => { const cur = DB.get('orders', o.id); save({ cuenta: true }); queuePrint(ticketHTML(cur, 'PRECUENTA'), 'ticket'); };
-  $('#desc').onclick = () => ask('Descuento y propina', [
+  $('#desc').onclick = () => {
+    const L = settings().descuentos || [];
+    if (!L.length) return descCustom();
+    modal(`<h3>Descuento</h3><div class="presets">${L.map((d, i) => `<button class="btn" data-pre="${i}">${esc(d.nombre)} <b>${d.tipo === '%' ? d.v + '%' : money(d.v)}</b></button>`).join('')}</div>
+      <div class="btns"><button class="btn ghost" data-close>Cancelar</button>${o.desc ? '<button class="btn ghost" id="sindesc">Quitar descuento</button>' : ''}<button class="btn" id="otro">Otro monto o propina…</button></div>`, (m, close) => {
+      $$('[data-pre]', m).forEach(b => b.onclick = () => { const d = L[+b.dataset.pre]; close(); save({ desc: { tipo: d.tipo, v: d.v, motivo: d.nombre, por: ME.name } }); toast('Descuento ' + d.nombre); });
+      $('#sindesc', m) && ($('#sindesc', m).onclick = () => { close(); save({ desc: null }); });
+      $('#otro', m).onclick = () => { close(); descCustom(); };
+    });
+  };
+  const descCustom = () => ask('Descuento y propina', [
     { name: 'tipo', label: 'Tipo de descuento', type: 'select', options: [['%', 'Porcentaje'], ['$', 'Monto fijo']], value: o.desc?.tipo || '%' },
     { name: 'v', label: 'Valor (0 = sin descuento)', type: 'number', inputmode: 'decimal', value: o.desc?.v || '' },
     { name: 'motivo', label: 'Motivo', value: o.desc?.motivo || '' },
@@ -518,21 +528,48 @@ function cobrar(id, entregar) {
   const prev = (o0.pagos || []).length;
   let pagos = (o0.pagos || []).slice();
   modal(`<h3>Cobrar · ${esc(orderLabel(o0))}</h3><div class="pay-total" id="pt"></div>
-    <div class="split"><span class="muted">Dividir:</span>${[2, 3, 4, 5, 6].map(n => `<button class="chip" data-split="${n}">÷${n}</button>`).join('')}</div>
+    <div class="split"><span class="muted">Dividir:</span>${[2, 3, 4, 5, 6].map(n => `<button class="chip" data-split="${n}">÷${n}</button>`).join('')}<button class="chip" id="porprod">Por producto</button></div>
+    <div id="byitem" class="byitem" hidden></div>
     <div class="medios">${s.medios.map(m => `<button class="btn medio" data-m="${esc(m)}">${esc(m)}</button>`).join('')}</div>
     <div id="pl"></div>
     <div class="btns"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="parcial">Guardar pago parcial</button><button class="btn ok" id="fin">Cerrar cuenta</button></div>`, (m, close) => {
     const tot = () => orderCalc({ ...DB.get('orders', id), pagos });
     const drawTot = () => { const t = tot(); $('#pt', m).innerHTML = `<div class="row big"><span>Total</span><span>${money(t.total)}</span></div><div class="row ${t.resta > 0 ? 'warn' : 'ok'}"><span>${t.resta > 0 ? 'Falta' : 'Vuelto'}</span><span>${money(Math.abs(t.resta))}</span></div>`; };
+    // cobro por producto: cada pago puede llevar los ítems que paga (p.items = [{i, q}])
+    let sel = {}, abierto = false;
+    const ords = () => DB.get('orders', id);
+    const pagadoQ = i => sum(pagos, p => sum(p.items || [], x => x.i === i ? x.q : 0));
+    const restaQ = i => ords().items[i].q - pagadoQ(i);
+    const selSub = () => sum(Object.entries(sel), ([i, q]) => q * (ords().items[+i].p + sum(ords().items[+i].mods || [], mm => mm.p)));
+    const selMonto = () => {
+      const o = ords(), c = orderCalc({ ...o, pagos }), ss = selSub();
+      if (!ss) return 0;
+      const todo = o.items.every((it, i) => (sel[i] || 0) >= restaQ(i));
+      if (todo) return Math.max(0, c.resta);                       // lo que queda: exacto, sin redondeos
+      const k = c.sub ? ss / c.sub : 1;
+      return Math.round(ss - (c.desc || 0) * k + ((o.propina || 0) + (o.envio || 0)) * k);
+    };
+    const drawItems = () => {
+      const box = $('#byitem', m), o = ords();
+      box.hidden = !abierto; if (!abierto) return;
+      box.innerHTML = o.items.map((it, i) => { const r = restaQ(i); return `<div class="row bi ${r ? '' : 'done'}"><span>${it.q} ${esc(it.n)}${r < it.q ? ` <small class="muted">(${it.q - r} ya cobrado${it.q - r > 1 ? 's' : ''})</small>` : ''}</span><span class="qty">${r ? `<button class="btn sm" data-bm="${i}">−</button><b>${sel[i] || 0}</b><button class="btn sm" data-bp="${i}">+</button>` : '<small class="muted">pagado</small>'}</span></div>`; }).join('')
+        + `<div class="row bi tot"><span>Seleccionado</span><b>${money(selMonto())}</b></div><p class="muted">Elegí los productos y tocá el medio de pago: cobra solo eso (con su parte del descuento y la propina).</p>`;
+      $$('[data-bp]', box).forEach(b => b.onclick = () => { const i = +b.dataset.bp; if ((sel[i] || 0) < restaQ(i)) sel[i] = (sel[i] || 0) + 1; drawItems(); });
+      $$('[data-bm]', box).forEach(b => b.onclick = () => { const i = +b.dataset.bm; if (sel[i]) { sel[i]--; if (!sel[i]) delete sel[i]; } drawItems(); });
+    };
+    $('#porprod', m).onclick = () => { abierto = !abierto; sel = {}; drawItems(); };
     const draw = () => {
-      drawTot();
-      $('#pl', m).innerHTML = pagos.map((p, i) => `<div class="row payrow"><span>${esc(p.medio)}${i < prev ? ' <small class="muted">(ya pagado)</small>' : ''}</span>${i < prev ? `<b>${money(p.monto)}</b>` : `<input inputmode="numeric" data-i="${i}" value="${p.monto}"><button class="btn ghost sm" data-x="${i}">×</button>`}</div>`).join('');
+      drawTot(); drawItems();
+      $('#pl', m).innerHTML = pagos.map((p, i) => `<div class="row payrow"><span>${esc(p.medio)}${p.items ? ` <small class="muted">· ${sum(p.items, x => x.q)} prod.</small>` : ''}${i < prev ? ' <small class="muted">(ya pagado)</small>' : ''}</span>${i < prev ? `<b>${money(p.monto)}</b>` : `<input inputmode="numeric" data-i="${i}" value="${p.monto}"><button class="btn ghost sm" data-x="${i}">×</button>`}</div>`).join('');
       $$('[data-i]', m).forEach(inp => inp.oninput = () => { pagos[+inp.dataset.i].monto = +inp.value.replace(/\D/g, '') || 0; drawTot(); });
       $$('[data-x]', m).forEach(b => b.onclick = () => { pagos.splice(+b.dataset.x, 1); draw(); });
     };
     $$('.medio', m).forEach(b => b.onclick = () => {
       if (b.dataset.m === 'Cuenta corriente' && !DB.get('orders', id).cliente?.id) return toast('Para cuenta corriente asigná un cliente (botón Cliente)', 1);
-      pagos.push({ medio: b.dataset.m, monto: Math.max(0, tot().resta), por: ME.name, t: Date.now() }); draw();
+      const conItems = abierto && selSub() > 0;
+      const pago = { medio: b.dataset.m, monto: conItems ? selMonto() : Math.max(0, tot().resta), por: ME.name, t: Date.now() };
+      if (conItems) { pago.items = Object.entries(sel).map(([i, q]) => ({ i: +i, q })); sel = {}; }
+      pagos.push(pago); draw();
       const inp = m.querySelector(`[data-i="${pagos.length - 1}"]`); inp && inp.select();
     });
     $$('[data-split]', m).forEach(b => b.onclick = () => {

@@ -277,3 +277,12 @@ input[type=date],input[type=time],input[type=datetime-local]{background:var(--bg
 .seg.in button{border:1px solid var(--line2);margin:0 0 0 -1px;padding:0 16px;min-height:40px;background:var(--bg2);color:var(--tx)}
 .seg.in button:first-child{margin-left:0}
 .seg.in button.on{background:var(--tx);color:var(--bg);border-color:var(--tx);position:relative}
+
+/* cobro por producto y descuentos predefinidos */
+.byitem{border:1px solid var(--line);border-radius:var(--r);background:var(--bg);padding:6px 12px 10px;margin:8px 0}
+.byitem .bi{padding:7px 0;border-bottom:1px solid var(--line);gap:12px}.byitem .bi.done{opacity:.5}.byitem .bi.tot{border:0;padding-top:10px;font-size:15px}
+.byitem .qty{display:flex;align-items:center;gap:10px}.byitem .qty b{min-width:18px;text-align:center}
+.byitem .qty .btn.sm{min-height:30px;min-width:34px;padding:0 10px}
+.byitem p{margin:6px 0 0;font-size:12px}
+.presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:12px 0}
+.presets .btn{display:flex;justify-content:space-between;gap:10px;align-items:center;text-align:left}
