@@ -138,7 +138,9 @@ const ROLES = {
   cocina: { name: 'Cocina', views: ['cocina', 'stock'], cobrar: 0, anular: 0, desc: 0 }
 };
 let ME = null;
-const can = k => !!(ME && ROLES[ME.role] && ROLES[ME.role][k]);
+/* permisos: los roles base se pueden ajustar desde Ajustes → Permisos (el Dueño siempre tiene todo) */
+const roleDef = r => { const b = ROLES[r]; if (!b) return null; const o = r !== 'dueno' && (settings().roles || {})[r]; return o ? { ...b, ...o, name: b.name } : b; };
+const can = k => !!(ME && roleDef(ME.role) && roleDef(ME.role)[k]);
 const settings = () => ({ ...DEFAULT_SETTINGS, ...(DB.get('settings', 'main') || {}) });
 const DEFAULT_SETTINGS = {
   local: 'Mi restaurante', dir: '', tel: '', pie: '¡Gracias por tu visita!', color: '#e4572e',
@@ -332,7 +334,7 @@ function render(soft) {
   if (!window.__started) return;
   parse();
   if (!ME) { if (soft && $('.login .keys')) return; return viewLogin(); }
-  const allowed = ROLES[ME.role].views;
+  const allowed = roleDef(ME.role).views;
   if (route.v === 'orden' && route.id) return shell(VIEWFN.orden, soft);
   if (!allowed.includes(route.v)) return go(allowed[0]);
   shell(VIEWFN[route.v], soft);
@@ -351,13 +353,13 @@ function shell(view, soft) {
   const inN = DB.list('inbox').filter(i => i.estado === 'nuevo').length;
   const res = DB.list('reservas').filter(r => r.fecha === dayKey(Date.now()) && ['pendiente', 'confirmada'].includes(r.estado)).length;
   const badge = { cocina: kdsN, pedidos: inN, reservas: res };
-  const allowed = ROLES[ME.role].views, cur = route.v === 'orden' ? 'salon' : route.v;
+  const allowed = roleDef(ME.role).views, cur = route.v === 'orden' ? 'salon' : route.v;
   const prim = allowed.filter(v => PRIMARY.includes(v)), more = allowed.filter(v => !PRIMARY.includes(v));
   const tab = v => `<a href="#${v}" class="${cur === v ? 'on' : ''}">${VIEWS[v][0]}${badge[v] ? `<b class="badge ${v === 'pedidos' ? 'hot' : ''}">${badge[v]}</b>` : ''}</a>`;
   const caja = openCash();
   app.innerHTML = `<header class="top">${logoHTML(s)}<nav class="tnav">${prim.map(tab).join('')}${more.length ? `<button class="tab ${more.includes(cur) ? 'on' : ''}" id="more">${more.includes(cur) ? VIEWS[cur][0] : 'Gestión'} <i class="car"></i></button>` : ''}</nav>
     <div class="tright">${allowed.includes('caja') ? `<a class="cajast ${caja ? 'on' : ''}" href="#caja"><i></i><span>${caja ? 'Caja abierta' : 'Caja cerrada'}</span></a>` : ''}<span class="clock" id="clk">${hhmm(Date.now())}</span>
-    <button class="me" id="me"><span class="av">${esc((ME.name || '?')[0])}</span><span><b>${esc(ME.name)}</b><small>${ROLES[ME.role].name}</small></span></button></div></header><main class="main"></main>`;
+    <button class="me" id="me"><span class="av">${esc((ME.name || '?')[0])}</span><span><b>${esc(ME.name)}</b><small>${roleDef(ME.role).name}</small></span></button></div></header><main class="main"></main>`;
   $('#me').onclick = () => confirmBox('¿Cerrar sesión de ' + ME.name + '?', () => { ME = null; sessionStorage.removeItem('morfi_me'); render(); }, 'Salir');
   const mb = $('#more');
   if (mb) mb.onclick = e => {
@@ -402,7 +404,7 @@ function viewLogin() {
       else { DB.put('fichajes', { user: sel.id, name: sel.name, in: Date.now() }); toast(`${sel.name}: entrada ${hhmm(Date.now())}`); }
       pin = ''; setTimeout(viewLogin, 600); return;
     }
-    ME = sel; sessionStorage.setItem('morfi_me', sel.id); go(ROLES[sel.role].views[0]); render();
+    ME = sel; sessionStorage.setItem('morfi_me', sel.id); go(roleDef(sel.role).views[0] || 'salon'); render();
   };
   $$('[data-k]').forEach(b => b.onclick = () => {
     const k = b.dataset.k;

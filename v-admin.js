@@ -246,7 +246,7 @@ VIEWFN.compras = el => {
   const d1 = dayKey(Date.now() - 30 * 86400000), hoy = dayKey(Date.now());
   const compras = (between('compras', 't', d1, hoy, () => route.v === 'compras' && render()) || []).sort((a, b) => b.t - a.t);
   const gastos = (between('gastos', 't', d1, hoy, () => route.v === 'compras' && render()) || []).sort((a, b) => b.t - a.t);
-  const deudaProv = id => sum(DB.list('compras').filter(c => c.prov === id), c => c.total - (c.pagado || 0)) - sum(DB.list('pagosprov') || [], p => p.prov === id ? p.monto : 0);
+  const deudaProv = id => sum(DB.list('compras').filter(c => c.prov === id), c => c.total - (c.pagado || 0));
   el.innerHTML = `<div class="page"><div class="bar"><div><h2>Compras y gastos</h2><p class="muted">Últimos 30 días: compras ${money(sum(compras, c => c.total))} · gastos ${money(sum(gastos, g => g.monto))}</p></div>
     <div class="quick"><button class="btn pri" id="ncomp">+ Compra</button><button class="btn" id="ngasto">+ Gasto</button><button class="btn ghost" id="nprov">+ Proveedor</button></div></div>
     ${tabs([['compras', 'Compras'], ['gastos', 'Gastos'], ['provs', 'Proveedores']], compTab)}<div id="cc"></div></div>`;

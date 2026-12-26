@@ -223,7 +223,7 @@ function editUser(u) {
 let ajTab = 'local';
 VIEWFN.ajustes = el => {
   const s = settings();
-  el.innerHTML = `<div class="page narrow"><h2>Ajustes</h2>${tabs([['local', 'Local'], ['venta', 'Venta'], ['tienda', 'Tienda online'], ['equipo', 'Este dispositivo'], ['cuenta', 'Cuenta y datos']], ajTab)}<div id="aj"></div></div>`;
+  el.innerHTML = `<div class="page narrow"><h2>Ajustes</h2>${tabs([['local', 'Local'], ['venta', 'Venta'], ['tienda', 'Tienda online'], ['equipo', 'Este dispositivo']].concat(ME.role === 'dueno' ? [['permisos', 'Permisos']] : []).concat([['cuenta', 'Cuenta y datos']]), ajTab)}<div id="aj"></div></div>`;
   const C = $('#aj', el);
   const lines = (f, k) => f.get(k).split('\n').map(x => x.trim()).filter(Boolean);
   const saveForm = (form, fn) => { form.onsubmit = e => { e.preventDefault(); DB.put('settings', { ...settings(), id: 'main', ...fn(new FormData(form)) }); toast('Guardado'); }; };
@@ -260,6 +260,26 @@ VIEWFN.ajustes = el => {
       propinas: f.get('propinas').split(',').map(x => +x.trim()).filter(Boolean),
       promos: lines(f, 'promos').map(l => { const [nombre, dias, hor, cat, pct] = l.split(';').map(x => (x || '').trim()); const [desde, hasta] = (hor || '').split('-').map(x => x.trim()); return { nombre: nombre || 'Promo', dias: (dias || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(',').map(x => x.trim().slice(0, 3)).filter(Boolean), desde: desde || '', hasta: hasta || '', cat: cat || 'todas', pct: +pct || 0 }; }).filter(p => p.pct),
       envios: lines(f, 'envios').map(l => { const i = l.lastIndexOf(','); return { zona: (i > 0 ? l.slice(0, i) : l).trim(), precio: +(i > 0 ? l.slice(i + 1) : 0) || 0 }; }) }));
+  }
+  if (ajTab === 'permisos' && ME.role === 'dueno') {
+    const R = ['encargado', 'cajero', 'mozo', 'cocina'], PERMS = [['cobrar', 'Cobrar'], ['desc', 'Dar descuentos'], ['anular', 'Anular pedidos y productos'], ['stock', 'Editar carta, stock y compras']];
+    const cur = r => roleDef(r);
+    C.innerHTML = `<form class="form" id="f"><p class="muted">Elegí qué ve y qué puede hacer cada rol. El Dueño siempre tiene acceso a todo.</p>
+      <div class="tbl-wrap"><table class="tbl perm"><tr><th>Pantallas</th>${R.map(r => `<th class="c">${esc(ROLES[r].name)}</th>`).join('')}</tr>
+      ${Object.keys(VIEWS).filter(v => v !== 'ajustes' || true).map(v => `<tr><td>${esc(VIEWS[v][0])}</td>${R.map(r => `<td class="c"><input type="checkbox" name="v_${r}_${v}" ${cur(r).views.includes(v) ? 'checked' : ''}></td>`).join('')}</tr>`).join('')}
+      <tr><th>Acciones</th>${R.map(() => '<th></th>').join('')}</tr>
+      ${PERMS.map(([k, n]) => `<tr><td>${n}</td>${R.map(r => `<td class="c"><input type="checkbox" name="p_${r}_${k}" ${cur(r)[k] ? 'checked' : ''}></td>`).join('')}</tr>`).join('')}</table></div>
+      <div class="btns"><button type="button" class="btn ghost" id="rst">Volver a los permisos originales</button><button class="btn pri">Guardar</button></div></form>`;
+    $('#f').onsubmit = e => {
+      e.preventDefault(); const f = new FormData(e.target), roles = {};
+      for (const r of R) {
+        const views = Object.keys(VIEWS).filter(v => f.get(`v_${r}_${v}`));
+        if (!views.length) return toast('Cada rol tiene que ver al menos una pantalla (' + ROLES[r].name + ')', 1);
+        roles[r] = { views }; PERMS.forEach(([k]) => roles[r][k] = f.get(`p_${r}_${k}`) ? 1 : 0);
+      }
+      DB.put('settings', { ...settings(), id: 'main', roles }); toast('Permisos guardados');
+    };
+    $('#rst').onclick = () => confirmBox('¿Volver a los permisos originales de todos los roles?', () => { const { roles, ...rest } = settings(); DB.put('settings', { ...rest, id: 'main', roles: null }); toast('Permisos restablecidos'); render(); }, 'Restablecer');
   }
   if (ajTab === 'tienda') {
     const t = s.tienda || {};

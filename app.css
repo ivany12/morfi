@@ -301,3 +301,5 @@ input[type=date],input[type=time],input[type=datetime-local]{background:var(--bg
 
 .page label>textarea{margin-top:6px}
 .page>label{display:block;font-size:12px;color:var(--mut)}
+
+.tbl.perm th.c,.tbl.perm td.c{text-align:center;width:90px}.tbl.perm input{width:18px;height:18px;accent-color:var(--tx)}
