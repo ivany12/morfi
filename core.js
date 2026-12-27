@@ -152,7 +152,7 @@ const DEFAULT_SETTINGS = {
   canales: ['Mostrador', 'Teléfono/WhatsApp', 'PedidosYa', 'Rappi'], repartidores: [],
   envios: [{ zona: 'Cerca (hasta 10 cuadras)', precio: 1500 }, { zona: 'Lejos', precio: 2500 }],
   catGastos: ['Servicios', 'Alquiler', 'Sueldos', 'Limpieza', 'Mantenimiento', 'Impuestos', 'Publicidad', 'Otros'],
-  propinas: [10, 15], arqueoCiego: false, kds: false, promos: [], fiscal: {},
+  propinas: [10, 15], arqueoCiego: false, kds: false, aclaraciones: ['Sin cebolla', 'Sin panceta', 'Sin salsa', 'Sin cheddar', 'Sin vegetales', 'Sin sal', 'Para llevar'], promos: [], fiscal: {},
   tienda: { activa: true, retiro: true, delivery: true, mesa: true, minimo: 0, mensaje: '' }
 };
 

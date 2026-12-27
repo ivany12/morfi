@@ -361,13 +361,17 @@ const grpChip = (g, t) => {
   if (mn) return ['ok', gRadio(g) ? '✓' : cap ? `✓ ${t} de ${mx}` : `✓ ${t}`];
   return ['', gRadio(g) ? 'Opcional' : t ? (cap ? `${t} de ${mx}` : `${t} elegidas`) : cap ? `Opcional · hasta ${mx}` : 'Opcional'];
 };
+// aclaraciones rápidas: botones que escriben ("Sin cebolla, Sin sal") en la nota del renglón; tocar de nuevo la saca
+const notaParts = n => String(n || '').split(',').map(x => x.trim()).filter(Boolean);
+const notaHas = (n, a) => notaParts(n).some(x => norm(x) === norm(a));
+const notaToggle = (n, a) => (notaHas(n, a) ? notaParts(n).filter(x => norm(x) !== norm(a)) : notaParts(n).concat(a)).join(', ').slice(0, 140);
 const optsPanel = (it, i) => `<div class="it-opts">${itGroups(it).map(g => {
   const t = gCount(it, g), [cls, txt] = grpChip(g, t), full = !gRadio(g) && t >= gMax(g);
   return `<div class="og ${cls === 'bad' ? 'need' : ''}"><div class="og-h"><span>${esc(g.name)}</span><em class="st ${cls}">${txt}</em></div><div class="ochips">${g.opts.map(op => {
     const c = (it.mods || []).filter(m => m.g === g.id && m.n === op.n).length, capd = !gRadio(g) && (full || c >= oMax(g, op));
     return `<button type="button" class="oc ${c ? 'on' : ''} ${capd ? 'cap' : ''}" data-oc="${i}" data-g="${esc(g.id)}" data-n="${esc(op.n)}">${esc(op.n)}${op.p ? `<small>+${money(op.p)}</small>` : ''}${c && !gRadio(g) ? `<b>${c}</b>` : ''}</button>`;
   }).join('')}</div></div>`;
-}).join('')}<input class="onote" data-note="${i}" value="${esc(it.nota || '')}" placeholder="Aclaración (ej: sin cebolla, bien cocida)" maxlength="140" autocomplete="off">
+}).join('')}${(settings().aclaraciones || []).length ? `<div class="qchips">${settings().aclaraciones.map(a => `<button type="button" class="qc ${notaHas(it.nota, a) ? 'on' : ''}" data-qc="${i}" data-t="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : ''}<input class="onote" data-note="${i}" value="${esc(it.nota || '')}" placeholder="Aclaración (ej: sin cebolla, bien cocida)" maxlength="140" autocomplete="off">
   <div class="oacts"><button type="button" class="btn ghost danger-t sm" data-quit="${i}">Quitar</button><button type="button" class="btn pri sm" data-done="${i}">Listo</button></div></div>`;
 VIEWFN.orden = el => {
   const o = DB.get('orders', route.id);
@@ -409,7 +413,7 @@ VIEWFN.orden = el => {
   };
   const lineHtml = (it, i) => {
     const ed = !closed && !it.sent, gs = ed ? itGroups(it) : [], fal = ed ? itFalta(it) : [], isOpen = ed && ordOpen === it.id;
-    const extra = gs.some(g => !gNeed(g)) ? '＋ extra' : gs.length ? 'Cambiar' : '';
+    const extra = gs.some(g => !gNeed(g)) ? '＋ extra' : gs.length ? 'Cambiar' : it.nota ? '' : '＋ aclaración';
     return `<div class="it ${it.sent ? 'sent' : ''} ${isOpen ? 'open' : ''} ${fal.length ? 'bad' : ''} ${it.id === ordFlash ? 'flash' : ''}">
         <div class="qty">${closed ? `<b>${it.q}</b>` : `<button data-q="${i}" data-d="-1" aria-label="menos">−</button><b>${it.q}</b><button data-q="${i}" data-d="1" aria-label="más">+</button>`}</div>
         <div class="it-n" data-edit="${i}">${esc(it.n)}${modLines(it.mods).map(l => `<small class="mm"><span>${esc(modQ(l))}${l.p ? ` <i>${money(l.p * l.q)}</i>` : ''}</span>${ed && l.g !== 'promo' ? `<button type="button" class="mx" data-mx="${i}" data-g="${esc(l.g)}" data-n="${esc(l.n)}" aria-label="Sacar uno">−</button>` : ''}</small>`).join('')}${it.nota ? `<small class="nota">» ${esc(it.nota)}</small>` : ''}${fal.length ? `<span class="falta">Falta elegir: ${esc(fal.map(g => g.name).join(', '))}</span>` : ''}${ed && !isOpen && !fal.length && extra ? `<span class="xbtn">${extra}</span>` : ''}</div>
@@ -476,7 +480,7 @@ VIEWFN.orden = el => {
   }
   const grid = $('#prods'), q = $('#q'), qx = $('#qx');
   let list = [], hi = -1;
-  const rowHtml = (p, i, srch) => { const pr = promoFor(p), out = sinStock(p), n = pendQ.get(p.id) || 0; return `<button type="button" class="prod ${out ? 'out' : ''} ${i === hi ? 'hi' : ''} ${n ? 'in' : ''}" data-p="${p.id}" role="option" style="--cc:${ccol.get(p.cat) || 'var(--acc)'}">${n ? `<i class="qn">${n}</i>` : ''}<span class="pn"><b>${esc(p.name)}</b>${srch && cname.get(p.cat) ? `<small>${esc(cname.get(p.cat))}</small>` : ''}</span><span class="pp">${out ? '<em>sin stock</em>' : ''}${pr ? `<i class="promo">−${pr.pct}%</i>` : ''}${money(p.price)}</span>${p.img ? `<img src="${esc(p.img)}" alt="" loading="lazy">` : ''}</button>`; };
+  const rowHtml = (p, i, srch) => { const pr = promoFor(p), out = sinStock(p), n = pendQ.get(p.id) || 0; return `<button type="button" class="prod ${out ? 'out' : ''} ${i === hi ? 'hi' : ''} ${n ? 'in' : ''}" data-p="${p.id}" role="option" style="--cc:${ccol.get(p.cat) || 'var(--acc)'}">${n ? `<i class="qn">${n}</i>` : ''}<span class="pi"><span class="pn"><b>${esc(p.name)}</b>${srch && cname.get(p.cat) ? `<small>${esc(cname.get(p.cat))}</small>` : ''}</span><span class="pp">${out ? '<em>sin stock</em>' : ''}${pr ? `<i class="promo">−${pr.pct}%</i>` : ''}${money(p.price)}</span></span>${p.img ? `<img src="${esc(p.img)}" alt="" loading="lazy">` : ''}</button>`; };
   const drawProds = () => {
     const t = q.value.trim(), srch = !!sk(t);
     list = srch ? search(t) : catSel === 'fav' ? fav : prods.filter(p => p.cat === catSel);
@@ -565,6 +569,7 @@ VIEWFN.orden = el => {
     inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); saveNote(); const it = DB.get('orders', o.id).items[+inp.dataset.note]; if (it && !itFalta(it).length) closePanel(); render(); } else if (e.key === 'Escape') { e.preventDefault(); inp.blur(); } };
   });
 
+  $$('[data-qc]', el).forEach(b => b.onclick = () => { const cur = DB.get('orders', o.id), it = cur.items[+b.dataset.qc]; if (!it || it.sent) return; it.nota = notaToggle(it.nota, b.dataset.t); DB.put('orders', cur); });
   $$('[data-q]', el).forEach(b => b.onclick = () => {
     const cur = DB.get('orders', o.id), it = cur.items[+b.dataset.q], d = +b.dataset.d;
     if (it.sent && d < 0 && !can('anular')) return toast('Ya se envió: pedile al encargado', 1);
@@ -590,6 +595,8 @@ VIEWFN.orden = el => {
     const cur = DB.get('orders', o.id), bad = ordFalta(cur);
     if (bad) { ordOpen = bad.id; render(); return toast(`Falta elegir las opciones de ${bad.n}`, 1); }
     sendKitchen(cur);
+    // mesa: una vez enviada la comanda se vuelve sola al salón (un toque menos); mostrador y delivery se quedan para cobrar
+    if (cur.tipo === 'mesa') { go('salon'); toast('Enviada a cocina · ' + orderLabel(cur)); }
   };
   $('#cuenta').onclick = () => { const cur = DB.get('orders', o.id); save({ cuenta: true }); queuePrint(ticketHTML(cur, 'PRECUENTA'), 'ticket'); };
   $('#desc').onclick = () => {
