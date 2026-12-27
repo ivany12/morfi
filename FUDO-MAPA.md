@@ -94,3 +94,8 @@ Se copió a la base privada de Morfi (no al repo): carta y precios (63 precios a
 - **Caja**: cobrar con la caja cerrada pide el efectivo inicial en el momento (sugiere el cambio que se dejó al cerrar) y sigue al cobro. El cierre muestra en vivo "Coincide / Faltan $X / Sobran $X" mientras se escribe el efectivo contado (no en arqueo ciego). "Cuentas abiertas" lleva al Salón.
 - **Cocina**: "1 comanda" en singular, "↩" para volver una comanda lista a pendientes.
 - Visto en Fudo (solo lectura): Ventas > Historial (filtros Estado/Tipo/Cam-Rep/Cliente/Medio de pago/Mesa/Facturación, lista con ID, hora inicio/cierre, estado, mesa, cliente, total), Arqueos de caja con pestañas Cajas / Conciliación, Reportes con Monitor de cocina (KDS) y Auditoría.
+
+## Ventas / Compras / retoques (26/12, noche)
+- **Ventas** (copia el Historial de Fudo): períodos Hoy / Ayer / 7 días / Este mes + rango propio (Desde → Hasta); buscador (cliente, mesa, producto, N°) y filtros Origen / Medio de pago / Mozo / Estado; el resumen (total, ventas, ticket promedio, por persona, anuladas) sigue a los filtros. Columnas: #, Inicio, Cierre, Estado, Origen, Mozo, Cliente, Detalle, Pago, Total. Incluye las "En curso" (no suman al total). Exportar baja lo filtrado.
+- **Compras**: el insumo se busca escribiendo (campo con lista) y Enter avanza Insumo → Cantidad → $ total → agrega el renglón (antes Enter guardaba toda la compra a medias).
+- Retoques: avatar de Personal centrado, espacio bajo el título de Ajustes, "En cocina" en Inicio, KPIs más compactos en celular.

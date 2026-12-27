@@ -43,7 +43,7 @@ h4{margin:14px 0 6px;font-size:13px}
 .seg button:hover{color:var(--tx)}
 .seg button.on{color:var(--tx);border-bottom-color:var(--acc)}
 .seg.sm{margin:0 auto 10px;justify-content:center}.seg.sm button{padding:6px 12px;font-size:12px}
-.av{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:var(--r);background:var(--acc);color:var(--on-acc);font-weight:700;flex:none}.av.lg{width:42px;height:42px;font-size:18px}
+.av{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:var(--r);background:var(--acc);color:var(--on-acc);font-weight:700;flex:none}.av.lg{display:inline-grid;width:42px;height:42px;font-size:18px}
 
 /* marca */
 .logo{font-family:HV,'Heros Cn',Impact,sans-serif;font-weight:400;font-size:25px;letter-spacing:.04em;line-height:1;color:var(--acc);text-decoration:none;white-space:nowrap}
@@ -215,7 +215,18 @@ h4{margin:14px 0 6px;font-size:13px}
 /* con las opciones abiertas el ticket gana lugar: se esconden los botones secundarios hasta tocar Listo */
 @media (max-width:760px),(max-height:820px){.ticket:has(.it.open) .acts2{display:none}.ticket:has(.it.open) .tot{padding:6px 16px}.ticket:has(.it.open) .tot .big{font-size:22px}.ticket:has(.it.open) .acts{padding:6px 12px 10px}.ticket:has(.it.open) .acts .btn.wide{min-height:46px;font-size:15px}}
 .mob-toggle{display:none}
-.seg.canal{margin:0 0 6px;border:0;gap:6px}.seg.canal button{border:1px solid var(--line2);border-radius:var(--r);margin:0;padding:10px 13px;font-size:13px;color:var(--tx)}.seg.canal button:hover{border-color:var(--tx)}.seg.canal button.on{background:var(--acc);border-color:var(--tx);color:#0b0b0a}
+.seg.canal,.seg.chips{margin:0 0 6px;border:0;gap:6px}
+.seg.canal button,.seg.chips button{border:1px solid var(--line2);border-radius:var(--r);margin:0;padding:10px 13px;font-size:13px;color:var(--tx)}
+.seg.canal button:hover,.seg.chips button:hover{border-color:var(--tx)}
+.seg.canal button.on,.seg.chips button.on{background:var(--acc);border-color:var(--tx);color:#0b0b0a}
+.vper{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap;margin:0 0 10px}.vper .seg{margin:0}.vrng{display:flex;gap:6px;align-items:center;color:var(--mut)}.vrng input{padding:8px 9px;font-size:14px}
+.vfil{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px}
+.vq{position:relative;flex:1 1 260px;min-width:200px}.vq>svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--mut);pointer-events:none}.vq input{width:100%;background:var(--bg2);border:1px solid var(--line2);border-radius:var(--r);padding:10px 12px 10px 38px;font-size:14px}.vq input:focus,.vfil select:focus{outline:none;border-color:var(--tx);box-shadow:0 0 0 2px var(--acc)}
+.vfil select{background:var(--bg2);border:1px solid var(--line2);border-radius:var(--r);padding:10px 10px;font-size:14px;color:var(--mut);max-width:100%}.vfil select.on{color:var(--tx);border-color:var(--tx);font-weight:700}
+.page.narrow>h2:first-child{margin-bottom:14px}
+.vbars.sm{margin-bottom:18px}
+.tbl td.det{max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut)}
+@media (max-width:760px){.tbl .hm{display:none}.vper .vrng{width:100%}.vper .vrng input{flex:1;min-width:0}.vfil select{flex:1 1 calc(50% - 8px);min-width:0}.kpi{padding:10px 12px}.kpi b{font-size:22px}}
 #cf{display:flex;flex-direction:column;gap:12px}
 a.kpi{display:block;color:inherit;text-decoration:none;cursor:pointer}a.kpi:hover{border-color:var(--tx)}
 .cdif{min-height:22px;margin:2px 0 0;font-weight:700;font-size:15px}

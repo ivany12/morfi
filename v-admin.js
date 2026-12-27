@@ -799,7 +799,7 @@ function editCompra(c) {
   modal(`<h3>${ro ? 'Compra ' + fecha(c.t) : 'Nueva compra'}</h3><form class="form grid2">
     <label>Proveedor<select name="prov" ${ro ? 'disabled' : ''}><option value="">—</option>${provs.map(p => `<option value="${p.id}" ${p.id === c.prov ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
     <label>N° factura / remito<input name="factura" value="${esc(c.factura || '')}"></label>
-    <div class="full"><h4>Insumos comprados</h4><div id="ci"></div>${ro ? '' : `${ins.length ? `<div class="row"><select id="ii">${ins.map(i => `<option value="${i.id}">${esc(i.name)} (${esc(i.unit)})</option>`).join('')}</select><input id="iq" type="number" step="any" placeholder="Cant." style="max-width:80px"><input id="ip" type="number" step="any" placeholder="$ total" style="max-width:110px"><button type="button" class="btn sm" id="iadd">+</button></div>` : '<p class="muted">Sin insumos: cargá el total abajo o creá insumos en Stock.</p>'}`}</div>
+    <div class="full"><h4>Insumos comprados</h4><div id="ci"></div>${ro ? '' : `${ins.length ? `<div class="row ci-add"><input id="ii" list="dl-ins" placeholder="Insumo: escribí para buscar" autocomplete="off" aria-label="Insumo"><datalist id="dl-ins">${ins.map(i => `<option value="${esc(i.name)}">${esc(i.unit)}</option>`).join('')}</datalist><input id="iq" type="number" step="any" inputmode="decimal" placeholder="Cantidad" style="max-width:96px" aria-label="Cantidad"><span class="muted" id="iu"></span><input id="ip" type="number" step="any" inputmode="decimal" placeholder="$ total" style="max-width:110px" aria-label="Precio total"><button type="button" class="btn sm" id="iadd">+ Agregar</button></div>` : '<p class="muted">Sin insumos: cargá el total abajo o creá insumos en Stock.</p>'}`}</div>
     <label>Total<input name="total" type="number" inputmode="numeric" value="${c.total ?? ''}" ${ro ? 'readonly' : ''}></label>
     <label>Pagado<input name="pagado" type="number" inputmode="numeric" value="${c.pagado ?? ''}" placeholder="vacío = pagado todo"></label>
     <label>Medio<select name="medio"><option>Transferencia</option><option>Efectivo (de caja)</option><option>Efectivo (aparte)</option><option>Cuenta corriente</option></select></label>
@@ -811,7 +811,20 @@ function editCompra(c) {
       if (!ro && items.length) $('[name=total]', m).value = Math.round(sum(items, i => i.costo * i.qty));
     };
     draw();
-    $('#iadd', m) && ($('#iadd', m).onclick = () => { const q = +$('#iq', m).value, p = +$('#ip', m).value; if (!q || !p) return toast('Poné cantidad y precio total', 1); items.push({ ins: $('#ii', m).value, qty: q, costo: p / q }); $('#iq', m).value = $('#ip', m).value = ''; draw(); });
+    if ($('#iadd', m)) {
+      const pick = () => { const t = norm($('#ii', m).value); return t ? ins.find(i => norm(i.name) === t) : null; };
+      const unit = () => { const x = pick(); $('#iu', m).textContent = x ? x.unit : ''; };
+      const add = () => {
+        const x = pick(), q = +$('#iq', m).value, p = +$('#ip', m).value;
+        if (!x) { toast('Elegí un insumo de la lista', 1); return $('#ii', m).focus(); }
+        if (!q || !p) return toast('Poné cantidad y precio total', 1);
+        items.push({ ins: x.id, qty: q, costo: p / q }); $('#ii', m).value = $('#iq', m).value = $('#ip', m).value = ''; unit(); draw(); $('#ii', m).focus();
+      };
+      $('#ii', m).addEventListener('input', unit);
+      // Enter avanza al campo siguiente y, en el precio, agrega el renglón (no manda toda la compra)
+      [['#ii', '#iq'], ['#iq', '#ip'], ['#ip', null]].forEach(([a, b]) => $(a, m).addEventListener('keydown', e => { if (e.key !== 'Enter') return; e.preventDefault(); b ? $(b, m).focus() : add(); }));
+      $('#iadd', m).onclick = add;
+    }
     $('form', m).onsubmit = e => {
       e.preventDefault(); const f = new FormData(e.target);
       const total = +f.get('total') || 0; if (!total) return toast('Falta el total', 1);

@@ -87,24 +87,62 @@ function verCierre(c) {
 }
 
 /* ───────── ventas ───────── */
-let ventasDia = null, ventasF = 'todas';
+let ventasD1 = null, ventasD2 = null, ventasFil = { q: '', o: '', m: '', z: '', e: '' };
+const VPER = { hoy: 'Hoy', ayer: 'Ayer', sem: '7 días', mes: 'Este mes' };
+function ventasPer(k) {
+  const hoy = dayKey(Date.now());
+  if (k === 'ayer') { const y = dayKey(Date.now() - 86400000); return [y, y]; }
+  if (k === 'sem') return [dayKey(Date.now() - 6 * 86400000), hoy];
+  if (k === 'mes') return [hoy.slice(0, 8) + '01', hoy];
+  return [hoy, hoy];
+}
+const ventasEstado = o => o.estado === 'anulada' ? ['Anulada', 'bad'] : o.estado === 'cerrada' ? ['Cerrada', 'ok'] : o.tipo === 'mesa' ? ['En curso', 'warn'] : o.etapa === 'camino' ? ['En camino', 'warn'] : o.etapa === 'listo' ? ['A entregar', 'warn'] : ['En curso', 'warn'];
 VIEWFN.ventas = el => {
-  ventasDia = ventasDia || dayKey(Date.now());
-  const all = between('orders', 'creado', ventasDia, ventasDia, () => route.v === 'ventas' && render());
+  if (!ventasD1) [ventasD1, ventasD2] = ventasPer('hoy');
+  const all = between('orders', 'creado', ventasD1, ventasD2, () => route.v === 'ventas' && render());
   if (!all) { el.innerHTML = '<div class="page"><p class="muted">Cargando…</p></div>'; return; }
-  let os = all.filter(o => o.estado !== 'abierta').sort((a, b) => b.creado - a.creado);
-  const ok = os.filter(o => o.estado === 'cerrada');
-  if (ventasF === 'anuladas') os = os.filter(o => o.estado === 'anulada'); else if (ventasF !== 'todas') os = os.filter(o => (o.tipo === 'mesa' ? 'Salón' : o.canal) === ventasF);
-  const canales = [...new Set(all.map(o => o.tipo === 'mesa' ? 'Salón' : o.canal))];
-  el.innerHTML = `<div class="page"><div class="bar"><div><h2>Ventas</h2></div><div class="quick"><input type="date" id="d" value="${ventasDia}"><button class="btn" id="csv">Exportar</button></div></div>
-    <div class="kpis"><div class="kpi"><small>Total del día</small><b>${money(sum(ok, o => orderCalc(o).total))}</b></div><div class="kpi"><small>Ventas</small><b>${ok.length}</b></div><div class="kpi"><small>Ticket promedio</small><b>${money(ok.length ? sum(ok, o => orderCalc(o).total) / ok.length : 0)}</b></div><div class="kpi"><small>Anuladas</small><b>${all.filter(o => o.estado === 'anulada').length}</b></div></div>
-    ${tabs([['todas', 'Todas']].concat(canales.map(c => [c, c])).concat([['anuladas', 'Anuladas']]), ventasF, 'f')}
-    <div class="tbl-wrap"><table class="tbl click"><tr><th>#</th><th>Hora</th><th>Origen</th><th>Detalle</th><th>Pago</th><th class="r">Total</th></tr>
-    ${os.map(o => `<tr data-o="${o.id}" class="${o.estado === 'anulada' ? 'anul' : ''}"><td>${o.num}</td><td>${hhmm(o.creado)}</td><td>${esc(o.tipo === 'mesa' ? 'Mesa ' + o.mesa : o.canal)}</td><td>${esc(o.items.map(i => i.q + ' ' + i.n).join(', ').slice(0, 80))}${o.estado === 'anulada' ? ' — <b>ANULADA</b>: ' + esc(o.motivo || '') : ''}</td><td>${esc((o.pagos || []).map(p => p.medio).join(' + '))}</td><td class="r">${money(orderCalc(o).total)}</td></tr>`).join('') || `<tr><td colspan="6">${empty('Sin ventas')}</td></tr>`}</table></div></div>`;
-  $('#d').onchange = e => { ventasDia = e.target.value; render(); };
-  $$('[data-f]', el).forEach(b => b.onclick = () => { ventasF = b.dataset.f; render(); });
-  $$('[data-o]', el).forEach(r => r.onclick = () => go('orden', r.dataset.o));
-  $('#csv').onclick = () => csv([['N°', 'Fecha', 'Hora', 'Origen', 'Estado', 'Cliente', 'Productos', 'Medios', 'Descuento', 'Total']].concat(os.map(o => { const c = orderCalc(o); return [o.num, fecha(o.creado), hhmm(o.creado), o.tipo === 'mesa' ? 'Mesa ' + o.mesa : o.canal, o.estado, o.cliente?.nombre || '', o.items.map(i => i.q + ' ' + i.n).join(' | '), (o.pagos || []).map(p => p.medio + ' ' + p.monto).join(' | '), c.desc, c.total]; })), 'ventas-' + ventasDia);
+  const base = all.filter(o => o.estado !== 'abierta' || o.items.length).sort((a, b) => b.creado - a.creado);
+  const origen = o => o.tipo === 'mesa' ? 'Salón' : o.canal;
+  const moz = o => o.mozo || o.por || '';
+  const uniq = f => [...new Set(base.map(f).flat().filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  const sel = (id, ph, vals, cur) => `<select id="${id}" class="${cur ? 'on' : ''}"><option value="">${ph}</option>${vals.map(v => { const val = Array.isArray(v) ? v[0] : v, lab = Array.isArray(v) ? v[1] : v; return `<option value="${esc(val)}" ${val === cur ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
+  const multi = ventasD1 !== ventasD2;
+  const pk = Object.keys(VPER).find(k => ventasPer(k)[0] === ventasD1 && ventasPer(k)[1] === ventasD2);
+  const F = ventasFil;
+  const filtrar = () => {
+    const q = norm(F.q).trim();
+    return base.filter(o => (!F.o || origen(o) === F.o) && (!F.m || (o.pagos || []).some(p => p.medio === F.m)) && (!F.z || moz(o) === F.z) && (!F.e || o.estado === F.e)
+      && (!q || norm([o.num, origen(o), o.mesa ? 'mesa ' + o.mesa : '', o.cliente?.nombre, o.cliente?.tel, o.ref, o.items.map(i => i.n).join(' ')].join(' ')).includes(q)));
+  };
+  el.innerHTML = `<div class="page"><div class="bar"><div><h2>Ventas</h2><p class="muted">${ventasD1 === ventasD2 ? fecha(dayStart(ventasD1)) : fecha(dayStart(ventasD1)) + ' al ' + fecha(dayStart(ventasD2))}</p></div><div class="quick"><button class="btn" id="csv">Exportar</button></div></div>
+    <div class="vper"><div class="seg chips">${Object.entries(VPER).map(([k, l]) => `<button type="button" class="${k === pk ? 'on' : ''}" data-p="${k}">${l}</button>`).join('')}</div>
+      <span class="vrng"><input type="date" id="d1" value="${ventasD1}" aria-label="Desde"> <i>→</i> <input type="date" id="d2" value="${ventasD2}" aria-label="Hasta"></span></div>
+    <div class="vfil"><div class="vq">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 18)}<input id="vq" type="search" placeholder="Buscar cliente, mesa, producto o N°" autocomplete="off" value="${esc(F.q)}" aria-label="Buscar"></div>
+      ${sel('fo', 'Origen', uniq(origen), F.o)}${sel('fm', 'Medio de pago', uniq(o => (o.pagos || []).map(p => p.medio)), F.m)}${sel('fz', 'Mozo', uniq(moz), F.z)}${sel('fe', 'Estado', [['cerrada', 'Cerradas'], ['abierta', 'En curso'], ['anulada', 'Anuladas']], F.e)}
+      <button class="btn ghost sm" id="vclr" type="button" hidden>Limpiar filtros</button></div>
+    <div id="vres"></div></div>`;
+  const draw = () => {
+    const fl = filtrar(), ok = fl.filter(o => o.estado === 'cerrada'), tot = sum(ok, o => orderCalc(o).total);
+    const conPax = ok.filter(o => o.pax > 0), px = sum(conPax, o => o.pax);
+    const hay = Object.values(F).some(Boolean);
+    $('#vclr', el).hidden = !hay;
+    $$('.vfil select', el).forEach(x => x.classList.toggle('on', !!x.value));
+    $('#vres', el).innerHTML = `<div class="kpis"><div class="kpi"><small>Total vendido</small><b>${money(tot)}</b></div><div class="kpi"><small>Ventas</small><b>${ok.length}</b></div><div class="kpi"><small>Ticket promedio</small><b>${money(ok.length ? tot / ok.length : 0)}</b></div>
+      ${px ? `<div class="kpi"><small>Por persona</small><b>${money(sum(conPax, o => orderCalc(o).total) / px)}</b><span class="muted">${px} personas</span></div>` : ''}<div class="kpi"><small>Anuladas</small><b>${fl.filter(o => o.estado === 'anulada').length}</b></div></div>
+      <div class="tbl-wrap"><table class="tbl click"><tr><th>#</th><th>Inicio</th><th class="hm">Cierre</th><th>Estado</th><th>Origen</th><th class="hm">Mozo</th><th>Cliente</th><th class="hm">Detalle</th><th>Pago</th><th class="r">Total</th></tr>
+      ${fl.map(o => { const [et, cl] = ventasEstado(o), tp = x => (multi ? fecha(x).slice(0, 5) + ' ' : '') + hhmm(x); return `<tr data-o="${o.id}" class="${o.estado === 'anulada' ? 'anul' : ''}"><td>${o.num}</td><td>${tp(o.creado)}</td><td class="hm">${o.cerrado ? tp(o.cerrado) : '—'}</td><td><span class="pill ${cl}">${et}</span></td><td>${esc(o.tipo === 'mesa' ? 'Mesa ' + o.mesa : o.canal)}</td><td class="hm">${esc(moz(o))}</td><td>${esc(o.cliente?.nombre || '')}</td><td class="hm det">${esc(o.items.map(i => i.q + ' ' + i.n).join(', '))}${o.estado === 'anulada' && o.motivo ? ' — ' + esc(o.motivo) : ''}</td><td>${esc((o.pagos || []).map(p => p.medio).join(' + '))}</td><td class="r">${money(orderCalc(o).total)}</td></tr>`; }).join('') || `<tr><td colspan="10">${empty(hay ? 'Ninguna venta coincide con los filtros' : 'Sin ventas en este período')}</td></tr>`}</table></div>`;
+    $$('[data-o]', el).forEach(r => r.onclick = () => go('orden', r.dataset.o));
+    return fl;
+  };
+  let fl = draw();
+  const bindSel = (id, k) => { $('#' + id, el).onchange = e => { F[k] = e.target.value; fl = draw(); }; };
+  bindSel('fo', 'o'); bindSel('fm', 'm'); bindSel('fz', 'z'); bindSel('fe', 'e');
+  $('#vq', el).oninput = e => { F.q = e.target.value; fl = draw(); };
+  $('#vclr', el).onclick = () => { ventasFil = { q: '', o: '', m: '', z: '', e: '' }; render(); };
+  $$('[data-p]', el).forEach(b => b.onclick = () => { [ventasD1, ventasD2] = ventasPer(b.dataset.p); render(); });
+  const rango = () => { let a = $('#d1', el).value, b = $('#d2', el).value; if (!a || !b) return; if (a > b) [a, b] = [b, a]; ventasD1 = a; ventasD2 = b; render(); };
+  $('#d1', el).onchange = rango; $('#d2', el).onchange = rango;
+  $('#csv', el).onclick = () => csv([['N°', 'Fecha', 'Inicio', 'Cierre', 'Origen', 'Estado', 'Mozo', 'Cliente', 'Productos', 'Medios', 'Descuento', 'Total']].concat(fl.map(o => { const c = orderCalc(o); return [o.num, fecha(o.creado), hhmm(o.creado), o.cerrado ? hhmm(o.cerrado) : '', o.tipo === 'mesa' ? 'Mesa ' + o.mesa : o.canal, ventasEstado(o)[0], moz(o), o.cliente?.nombre || '', o.items.map(i => i.q + ' ' + i.n).join(' | '), (o.pagos || []).map(p => p.medio + ' ' + p.monto).join(' | '), c.desc, c.total]; })), 'ventas-' + ventasD1 + (multi ? '_' + ventasD2 : ''));
 };
 
 /* ───────── reportes ───────── */
@@ -211,7 +249,7 @@ VIEWFN.inicio = el => {
     <div class="kpis"><div class="kpi"><small>Vendido hoy</small><b>${money(tHoy)}</b>${diff != null ? `<span class="${diff >= 0 ? 'ok' : 'bad'}">${diff >= 0 ? '+' : '−'}${Math.abs(diff)}% vs ayer</span>` : ''}</div>
       <div class="kpi"><small>Ventas cerradas</small><b>${cerr(hoy).length}</b><span class="muted">ticket ${money(cerr(hoy).length ? tHoy / cerr(hoy).length : 0)}</span></div>
       <div class="kpi"><small>En curso ahora</small><b>${money(enCurso)}</b><span class="muted">${mesas.length} mesa${mesas.length === 1 ? "" : "s"} · ${deliv.length} pedido${deliv.length === 1 ? "" : "s"}</span></div>
-      <div class="kpi"><small>Cocina</small><b>${kds.length}</b><span class="${demora > 20 ? 'bad' : 'muted'}">${kds.length ? 'la más vieja: ' + demora + ' min' : 'al día'}</span></div></div>
+      <div class="kpi"><small>En cocina</small><b>${kds.length}</b><span class="${demora > 20 ? 'bad' : 'muted'}">${kds.length ? 'la más vieja: ' + demora + ' min' : 'sin comandas pendientes'}</span></div></div>
     <div class="two"><div class="card"><h3>Ventas por hora (hoy)</h3><div class="vbars sm">${horas.map((v, h) => `<div title="${h}h ${money(v)}"><i style="height:${v / mxH * 100}%"></i><small>${h}</small></div>`).slice(10).join('')}</div>
         <h3>Lo más vendido hoy</h3>${Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([n, q]) => `<div class="row"><span>${esc(n)}</span><b>${q}</b></div>`).join('') || '<p class="muted">Todavía nada.</p>'}</div>
       <div><div class="card"><h3>Reservas de hoy</h3>${res.map(r => `<div class="row"><span><b>${esc(r.hora)}</b> ${esc(r.nombre)}</span><span class="muted">${r.pax} p${r.mesa ? ' · mesa ' + esc(r.mesa) : ''}</span></div>`).join('') || '<p class="muted">Sin reservas.</p>'}</div>
