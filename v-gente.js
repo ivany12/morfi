@@ -187,7 +187,7 @@ VIEWFN.reservas = el => {
       if (DB.list('orders').some(o => o.estado === 'abierta' && o.tipo === 'mesa' && o.mesa === m)) { toast('Esa mesa está ocupada', 1); return false; }
       const o = newOrder({ tipo: 'mesa', canal: 'Salón', mesa: m, pax: +r.pax || 0, mozo: ME.name, cliente: { nombre: r.nombre, tel: r.tel || '' }, reserva: r.id });
       DB.put('reservas', { ...r, estado: 'sentada', mesa: m });
-      go('orden', o.id);
+      go('salon', encodeURIComponent(m));
     }, 'Sentar');
   });
   $$('[data-go]', el).forEach(r => r.onclick = () => { resDia = r.dataset.go; render(); });

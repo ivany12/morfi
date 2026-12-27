@@ -2,10 +2,13 @@
 'use strict';
 
 /* ───────── salón: el local en realidad aumentada (vista isométrica) + lista ───────── */
-let zonaSel = 0, planEdit = false, moving = null, salonVista = null, arRot = null;
+let zonaSel = 0, planEdit = false, moving = null, salonVista = null, arRot = null, lastSelT = null;
+// elegir una mesa = cambiar el pedido que se ve a la derecha (sin salir del plano); el primer toque agrega una entrada al historial, los siguientes la reemplazan
+const selMesa = m => { const h = '#salon/' + encodeURIComponent(m); if (route.v === 'salon' && route.id) location.replace(h); else location.hash = h; };
+const virtualMesa = (m, r) => ({ id: '', estado: 'abierta', tipo: 'mesa', canal: 'Salón', mesa: m, pax: r ? +r.pax || 0 : 0, mozo: ME.name, por: ME.name, items: [], pagos: [], creado: Date.now(), num: '', cliente: r && r.nombre ? { nombre: r.nombre, tel: r.tel || '' } : null, ...(r ? { resId: r.id } : {}) });
 const shade = (hex, f) => '#' + [1, 3, 5].map(i => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f))).toString(16).padStart(2, '0')).join('');
 // Dibuja el piso de la zona en isométrico, con mesas y sillas en su lugar real y una etiqueta flotante anclada a cada mesa.
-function arScene(z, tables, info, rot, accent) {
+function arScene(z, tables, info, rot, accent, selT) {
   const U = 64, TH = .5, SL = .07, C = .93, S = .45, M = .55, T = .2, RX = Math.SQRT2 * C, RY = Math.SQRT2 * S;
   const cols = Math.max(1, z.cols || 0, ...tables.map(t => t.c + 1)), rows = Math.max(1, z.rows || 0, ...tables.map(t => t.r + 1));
   const [W, H] = rot % 2 ? [rows, cols] : [cols, rows];
@@ -81,7 +84,7 @@ function arScene(z, tables, info, rot, accent) {
     leaders += `<line x1="${tx.toFixed(1)}" y1="${ty.toFixed(1)}" x2="${ax.toFixed(1)}" y2="${ay.toFixed(1)}" stroke="${lc}" stroke-width="1.4"/><circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="3" fill="${lc}"/>`;
     const late = I.st === 'busy' && I.m > 45;
     const inner = I.st === 'busy' || I.st === 'bill' ? `<span class="i"><b>${money(I.c.total)}</b><em>${I.st === 'bill' ? 'CUENTA · ' : ''}${I.m} min${I.o.pax ? ' · ' + I.o.pax + 'p' : ''}</em></span>` : I.st === 'res' ? `<span class="i"><b>${esc(I.r.hora)}</b><em>${esc(I.r.nombre)}</em></span>` : '';
-    labels += `<button class="ar-lbl ${I.st}${late ? ' late' : ''}" data-m="${esc(it.t.n)}" style="left:${((ax - vx) / vw * 100).toFixed(3)}%;top:${((ay - vy) / vh * 100).toFixed(3)}%;z-index:${10 + idx}" aria-label="Mesa ${esc(it.t.n)}"><span class="n">${esc(it.t.n)}</span>${inner}</button>`;
+    labels += `<button class="ar-lbl ${I.st}${late ? ' late' : ''}${selT != null && selT === it.t.n ? ' sel' : ''}" data-m="${esc(it.t.n)}" style="left:${((ax - vx) / vw * 100).toFixed(3)}%;top:${((ay - vy) / vh * 100).toFixed(3)}%;z-index:${10 + idx}" aria-label="Mesa ${esc(it.t.n)}"><span class="n">${esc(it.t.n)}</span>${inner}</button>`;
   });
   return { vw, vh, svg: `<svg viewBox="${vx.toFixed(1)} ${vy.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Plano del local">${floor}${body}${leaders}</svg>`, labels };
 }
@@ -90,14 +93,19 @@ VIEWFN.salon = el => {
   const s = settings();
   const zonas = s.zonas.length ? s.zonas : [{ name: 'Salón', tables: [] }];
   if (zonaSel >= zonas.length) zonaSel = 0;
+  // la mesa elegida viaja en la dirección (#salon/<mesa>): se puede refrescar, volver atrás o mandar el enlace
+  let selN = null; try { selN = route.id ? decodeURIComponent(route.id) : null; } catch { }
+  const zOf = n => zonas.findIndex((zz, i) => zonaTables(zz, i, zonas).some(t => t.n === n));
+  const selT = selN != null && zOf(selN) >= 0 ? selN : null;
+  if (selT !== lastSelT) { lastSelT = selT; if (selT != null) zonaSel = zOf(selT); }
   const abiertas = DB.list('orders').filter(o => o.estado === 'abierta' && o.tipo === 'mesa');
   const hoy = dayKey(Date.now());
   const resHoy = DB.list('reservas').filter(r => r.fecha === hoy && ['pendiente', 'confirmada'].includes(r.estado));
   const tot = sum(abiertas, o => orderCalc(o).total);
   const z = zonas[zonaSel];
   const tables = zonaTables(z, zonaSel, zonas);
-  let vista = salonVista || local.get('salonVista') || (innerWidth < 600 ? 'lista' : 'plano');
-  if (vista !== 'lista') vista = 'plano';
+  let vista = salonVista || local.get('salonVista') || (innerWidth < 600 ? 'lista' : 'flat');
+  if (vista !== 'lista' && vista !== 'local') vista = 'flat';
   if (arRot == null) arRot = +local.get('arRot') || 0;
   const info = t => {
     const o = abiertas.find(x => x.mesa === t.n);
@@ -113,10 +121,21 @@ VIEWFN.salon = el => {
     const empties = [];
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (!tables.some(t => t.r === r && t.c === c)) empties.push(`<button class="slot" data-r="${r}" data-c="${c}" style="grid-row:${r + 1};grid-column:${c + 1}">${moving ? 'mover acá' : '+'}</button>`);
     main = `<div class="plano edit" style="--c:${cols};--r:${rows}">${tables.map(cell).join('')}${empties.join('')}</div>`;
-  } else if (vista === 'plano') {
+  } else if (vista === 'flat') {
     if (!tables.length) main = empty('Esta zona no tiene mesas', can('stock') ? 'Tocá “Editar plano” para armarla.' : '');
     else {
-      const sc = arScene(z, tables, info, arRot, s.color || '#f1bb00');
+      // plano plano, como en Fudo: cada mesa en su lugar, roja si está ocupada y verde si está libre; la elegida lleva un aro amarillo
+      const rs = [...new Set(tables.map(t => t.r))].sort((a, b) => a - b), cs = [...new Set(tables.map(t => t.c))].sort((a, b) => a - b);
+      main = `<div class="flat" style="--c:${cs.length};--r:${rs.length}">${tables.map(t => {
+        const I = info(t), late = I.st === 'busy' && I.m > 45;
+        const sub = I.st === 'busy' || I.st === 'bill' ? `<em>${money(I.c.total)}</em><small>${I.st === 'bill' ? 'pidió la cuenta' : I.m + ' min'}</small>` : I.st === 'res' ? `<em>${esc(I.r.hora)}</em><small>${esc(I.r.nombre)}</small>` : '';
+        return `<button class="fm ${I.st}${late ? ' late' : ''}${t.shape === 'rd' ? ' rd' : ''}${t.size === 's' ? ' sm' : ''}${selT === t.n ? ' sel' : ''}" data-m="${esc(t.n)}" style="grid-row:${rs.indexOf(t.r) + 1};grid-column:${cs.indexOf(t.c) + 1}" aria-label="Mesa ${esc(t.n)}"><b>${esc(t.n)}</b>${sub}${I.o && I.o.pax ? `<i class="fp" title="Personas">${I.o.pax}</i>` : ''}</button>`;
+      }).join('')}</div>`;
+    }
+  } else if (vista === 'local') {
+    if (!tables.length) main = empty('Esta zona no tiene mesas', can('stock') ? 'Tocá “Editar plano” para armarla.' : '');
+    else {
+      const sc = arScene(z, tables, info, arRot, s.color || '#f1bb00', selT);
       main = `<div class="ar"><div class="ar-hud"><b>${esc(z.name)}</b><span>${tables.length} mesas · ${busyIn(z)} ocupadas</span></div><div class="ar-tools"><button id="rot">Girar vista</button></div>
         <div class="ar-wrap" style="aspect-ratio:${sc.vw.toFixed(1)}/${sc.vh.toFixed(1)};width:min(100%,calc((100vh - 232px) * ${(sc.vw / sc.vh).toFixed(4)}))">${sc.svg}${sc.labels}</div></div>
         <div class="legend"><span><i class="lg free"></i>Libre</span><span><i class="lg busy"></i>Ocupada</span><span><i class="lg bill"></i>Pidió la cuenta</span><span><i class="lg res"></i>Reservada</span><span>Aro rojo: más de 45 min</span></div>`;
@@ -127,6 +146,35 @@ VIEWFN.salon = el => {
     const EST = { free: 'Libre', busy: 'Ocupada', bill: 'Pidió la cuenta', res: 'Reservada' };
     main = `<div class="tbl-wrap"><table class="tbl click vlist"><tr><th>Mesa</th><th>Zona</th><th>Estado</th><th class="hide-m">Mozo</th><th class="r hide-m">Pers.</th><th class="r">Tiempo</th><th class="r">Total</th></tr>
       ${lst.map(({ t, zn, I }) => `<tr data-m="${esc(t.n)}" class="${I.st === 'free' ? 'anul' : ''}"><td class="n">${esc(t.n)}</td><td>${esc(zn)}</td><td>${I.st === 'bill' ? '<span class="pill warn">Cuenta</span>' : I.st === 'busy' ? '<span class="pill ok">Ocupada</span>' : I.st === 'res' ? '<span class="pill">Reservada ' + esc(I.r.hora) + '</span>' : 'Libre'}</td><td class="hide-m">${esc(I.o?.mozo || '')}</td><td class="r hide-m">${I.o?.pax || ''}</td><td class="r">${I.o ? I.m + ' min' : ''}</td><td class="r">${I.o ? '<b>' + money(I.c.total) + '</b>' : ''}</td></tr>`).join('')}</table></div>`;
+  }
+  if (!planEdit) {
+    // ── salón con panel (como Fudo): el plano a la izquierda y, al elegir una mesa, su pedido a la derecha sin cambiar de pantalla ──
+    const zoneTabs = `<div class="zonetabs">${zonas.map((zz, i) => `<button class="${i === zonaSel ? 'on' : ''}" data-z="${i}">${esc(zz.name)}${busyIn(zz) ? ` <b>${busyIn(zz)}</b>` : ''}</button>`).join('')}</div>`;
+    const vistas = `<div class="seg in">${[['flat', 'Plano'], ['local', 'Local 3D'], ['lista', 'Lista']].map(([k, l]) => `<button class="${k === vista ? 'on' : ''}" data-vista="${k}">${l}</button>`).join('')}</div>`;
+    const legend = `<div class="legend"><span><i class="lg free"></i>Libre</span><span><i class="lg busy"></i>Ocupada</span><span><i class="lg bill"></i>Pidió la cuenta</span><span><i class="lg res"></i>Reservada</span></div>`;
+    const mapInner = `<div class="sal-top">${vista === 'lista' ? '<span></span>' : zoneTabs}<div class="sal-tools"><input id="goto" class="goto" placeholder="Ir a mesa" autocomplete="off" autocapitalize="characters" aria-label="Ir a mesa">${vistas}${can('stock') ? '<button class="btn sm" id="pedit">Editar plano</button>' : ''}</div></div>
+      <p class="sal-sum muted">${abiertas.length} ${abiertas.length === 1 ? 'mesa abierta' : 'mesas abiertas'} · ${money(tot)} en curso${resHoy.length ? ` · ${resHoy.length} ${resHoy.length === 1 ? 'reserva' : 'reservas'} hoy` : ''}</p>${main}${vista === 'flat' ? legend : ''}`;
+    const bindAll = () => {
+      $$('[data-z]', el).forEach(b => b.onclick = () => { zonaSel = +b.dataset.z; render(); });
+      $$('[data-vista]', el).forEach(b => b.onclick = () => { salonVista = b.dataset.vista; local.set('salonVista', salonVista); render(); });
+      $('#rot') && ($('#rot').onclick = () => { arRot = (arRot + 1) % 4; local.set('arRot', arRot); render(); });
+      $('#pedit') && ($('#pedit').onclick = () => { planEdit = true; moving = null; render(); });
+      const g = $('#goto');
+      if (g) g.onkeydown = e => {
+        if (e.key !== 'Enter') return; e.preventDefault();
+        const v = norm(g.value.trim()); if (!v) return;
+        const t = allTables(s).find(n => norm(String(n)) === v);
+        if (t == null) return toast('No existe la mesa ' + g.value.trim(), 1);
+        g.value = ''; selMesa(t);
+      };
+      $$('[data-m]', el).forEach(b => b.onclick = () => selMesa(b.dataset.m));
+    };
+    if (selT == null) {
+      el.innerHTML = `<div class="order sal"><section class="carta sal-left" data-keep="map">${mapInner}</section><section class="ticket sal-empty"><div class="sal-hint"><b>Tocá una mesa</b><span>y su pedido aparece acá, sin salir del plano</span></div></section></div>`;
+      return bindAll();
+    }
+    const vo = abiertas.find(x => x.mesa === selT) || virtualMesa(selT, resHoy.find(x => x.mesa === selT));
+    return orderUI(el, vo, { mesa: selT, mapInner, bindMap: bindAll, resv: resHoy.find(x => x.mesa === selT) || null });
   }
   el.innerHTML = `<div class="page"><div class="bar"><div><h2>Salón</h2><p class="muted">${abiertas.length} mesas abiertas · ${money(tot)} en curso${resHoy.length ? ` · ${resHoy.length} reservas hoy` : ''}</p></div>
     <div class="quick">${planEdit ? '<button class="btn" id="zadd">+ Zona</button><button class="btn" id="zren">Renombrar zona</button><button class="btn ghost danger-t" id="zdel">Borrar zona</button><button class="btn pri" id="pdone">Listo</button>'
@@ -178,18 +226,6 @@ VIEWFN.salon = el => {
     });
     return;
   }
-  $$('[data-m]', el).forEach(b => b.onclick = () => {
-    const m = b.dataset.m;
-    const o = abiertas.find(x => x.mesa === m);
-    if (o) return go('orden', o.id);
-    // un toque y ya estás cargando: sin ventanita. Las personas se eligen arriba del ticket (1 a 8) cuando quieras.
-    const ya = DB.list('orders').find(x => x.estado === 'abierta' && x.tipo === 'mesa' && x.mesa === m);
-    if (ya) return go('orden', ya.id); // doble toque: no abrir dos veces la misma mesa
-    const r = resHoy.find(x => x.mesa === m);
-    const n = newOrder({ tipo: 'mesa', canal: 'Salón', mesa: m, pax: r?.pax || 0, mozo: ME.name, cliente: r?.nombre ? { nombre: r.nombre, tel: r.tel || '' } : null, ...(r ? { resId: r.id } : {}) });
-    if (r) DB.put('reservas', { ...r, estado: 'sentada' });
-    go('orden', n.id);
-  });
 };
 
 /* ───────── pedidos (mostrador / delivery / apps / online) ───────── */
@@ -345,7 +381,7 @@ function acceptOnline(i) {
 }
 
 /* ───────── pantalla de pedido / mesa ───────── */
-let catSel = null, mobTab = 'carta', lastOrder = null, ordQ = '', ordFlash = null, ordOpen = null, ordWant = null, mobAuto = false;
+let cartaOpen = false, paxOpen = false, catSel = null, mobTab = 'carta', lastOrder = null, ordQ = '', ordFlash = null, ordOpen = null, ordWant = null, mobAuto = false;
 const CCOL = ['#f2b800', '#d6422f', '#2f8f5b', '#2b6cb0', '#e8791d', '#7a4fb5', '#1f9aa8', '#c2487b']; // un color por categoría: se ubican de un vistazo
 // Opciones de un renglón del ticket (grupos modificadores). Se eligen ahí mismo, debajo del producto, sin abrir otra pantalla.
 // Cada opción se puede elegir varias veces (Happy hour = 2 cervezas, pueden ser iguales); tope del grupo = max, tope por opción = opts[].max.
@@ -365,6 +401,14 @@ const grpChip = (g, t) => {
 const notaParts = n => String(n || '').split(',').map(x => x.trim()).filter(Boolean);
 const notaHas = (n, a) => notaParts(n).some(x => norm(x) === norm(a));
 const notaToggle = (n, a) => (notaHas(n, a) ? notaParts(n).filter(x => norm(x) !== norm(a)) : notaParts(n).concat(a)).join(', ').slice(0, 140);
+// como en Fudo: los extras y acompañamientos opcionales se eligen en un desplegable que ya está debajo del producto (un grupo = un desplegable)
+const selsHtml = (it, i, gs) => `<div class="xsels">${gs.map(g => {
+  const cur = (it.mods || []).filter(m => m.g === g.id), radio = gRadio(g), full = !radio && gCount(it, g) >= gMax(g);
+  return `<select class="xsel ${radio && cur.length ? 'has' : ''}" data-xs="${i}" data-g="${esc(g.id)}" aria-label="${esc(g.name)}"><option value="">--- ${esc(g.name.toUpperCase())} ---</option>${g.opts.map(op => {
+    const c = cur.filter(m => m.n === op.n).length, capd = !radio && (full || c >= oMax(g, op));
+    return `<option value="${esc(op.n)}" ${radio && c ? 'selected' : ''} ${capd ? 'disabled' : ''}>${esc(op.n)}${op.p ? ' +' + money(op.p) : ''}${!radio && c ? ' (' + c + ')' : ''}</option>`;
+  }).join('')}</select>`;
+}).join('')}</div>`;
 const optsPanel = (it, i) => `<div class="it-opts">${itGroups(it).map(g => {
   const t = gCount(it, g), [cls, txt] = grpChip(g, t), full = !gRadio(g) && t >= gMax(g);
   return `<div class="og ${cls === 'bad' ? 'need' : ''}"><div class="og-h"><span>${esc(g.name)}</span><em class="st ${cls}">${txt}</em></div><div class="ochips">${g.opts.map(op => {
@@ -376,10 +420,29 @@ const optsPanel = (it, i) => `<div class="it-opts">${itGroups(it).map(g => {
 VIEWFN.orden = el => {
   const o = DB.get('orders', route.id);
   if (!o) { el.innerHTML = empty('Este pedido ya no existe'); return; }
+  orderUI(el, o, null);
+};
+// Pantalla del pedido. P = null: pantalla completa (mostrador, delivery, pedidos ya cerrados).
+// P = {mesa, mapInner, bindMap, resv}: panel de una mesa dentro del salón (el plano queda a la izquierda, como en Fudo).
+function orderUI(el, o, P) {
+  const PANEL = !!P;
+  // el pedido de una mesa libre recién se crea cuando se carga algo (primer producto, personas, nota...): mirar mesas no deja pedidos vacíos
+  const peek = () => o.id ? DB.get('orders', o.id) : o;
+  const ensure = () => {
+    if (o.id) return o.id;
+    const ya = DB.list('orders').find(x => x.estado === 'abierta' && x.tipo === 'mesa' && x.mesa === P.mesa); // otro dispositivo se adelantó
+    if (ya) { o = ya; return ya.id; }
+    const r = P.resv;
+    o = newOrder({ tipo: 'mesa', canal: 'Salón', mesa: P.mesa, pax: o.pax || 0, mozo: ME.name, cliente: o.cliente || null, ...(r ? { resId: r.id } : {}) });
+    if (r) DB.put('reservas', { ...r, estado: 'sentada' });
+    return o.id;
+  };
+  const curO = () => DB.get('orders', ensure());
   const s = settings();
   const cats = DB.list('cats').sort((a, b) => a.pos - b.pos);
   const prods = DB.list('prods').filter(p => p.active !== false && p.sellAlone !== false).sort((a, b) => a.pos - b.pos);
-  if (lastOrder !== o.id) { lastOrder = o.id; catSel = null; mobTab = 'carta'; ordQ = ''; ordOpen = ordWant; ordWant = null; mobAuto = false; }
+  const okey = PANEL ? 'm:' + P.mesa : o.id; // en el panel la clave es la mesa: crear el pedido a mitad de carga no reinicia nada
+  if (lastOrder !== okey) { lastOrder = okey; catSel = null; mobTab = 'carta'; ordQ = ''; ordOpen = ordWant; ordWant = null; mobAuto = false; cartaOpen = false; paxOpen = false; }
   else if (ordWant) { ordOpen = ordWant; ordWant = null; }
   // "Frecuentes": los favoritos que marcaste + lo más vendido (ventas cerradas, para que no se reordene mientras cargás)
   const fav = prods.filter(p => p.fav).slice(0, 16);
@@ -413,27 +476,38 @@ VIEWFN.orden = el => {
   };
   const lineHtml = (it, i) => {
     const ed = !closed && !it.sent, gs = ed ? itGroups(it) : [], fal = ed ? itFalta(it) : [], isOpen = ed && ordOpen === it.id;
-    const extra = gs.some(g => !gNeed(g)) ? '＋ extra' : gs.length ? 'Cambiar' : it.nota ? '' : '＋ aclaración';
+    const optG = ed && !isOpen ? gs.filter(g => !gNeed(g)) : [];
+    const extra = gs.some(g => gNeed(g)) ? 'Cambiar' : it.nota ? '' : '＋ aclaración';
     return `<div class="it ${it.sent ? 'sent' : ''} ${isOpen ? 'open' : ''} ${fal.length ? 'bad' : ''} ${it.id === ordFlash ? 'flash' : ''}">
         <div class="qty">${closed ? `<b>${it.q}</b>` : `<button data-q="${i}" data-d="-1" aria-label="menos">−</button><b>${it.q}</b><button data-q="${i}" data-d="1" aria-label="más">+</button>`}</div>
         <div class="it-n" data-edit="${i}">${esc(it.n)}${modLines(it.mods).map(l => `<small class="mm"><span>${esc(modQ(l))}${l.p ? ` <i>${money(l.p * l.q)}</i>` : ''}</span>${ed && l.g !== 'promo' ? `<button type="button" class="mx" data-mx="${i}" data-g="${esc(l.g)}" data-n="${esc(l.n)}" aria-label="Sacar uno">−</button>` : ''}</small>`).join('')}${it.nota ? `<small class="nota">» ${esc(it.nota)}</small>` : ''}${fal.length ? `<span class="falta">Falta elegir: ${esc(fal.map(g => g.name).join(', '))}</span>` : ''}${ed && !isOpen && !fal.length && extra ? `<span class="xbtn">${extra}</span>` : ''}</div>
-        <div class="it-p">${money(itemTotal(it))}${it.sent ? '<small>enviado</small>' : ''}</div>${isOpen ? optsPanel(it, i) : ''}</div>`;
+        <div class="it-p">${money(itemTotal(it))}${it.sent ? '<small>enviado</small>' : ''}</div>${isOpen ? optsPanel(it, i) : optG.length ? selsHtml(it, i, optG) : ''}</div>`;
   };
-  el.innerHTML = `<div class="order ${mobTab === 'ticket' ? 'show-ticket' : ''}">
-    <section class="carta" data-keep="carta">
+  const cwrapHtml = `<div class="cwrap"><div class="ctabs" id="ctabs" data-keep="rail">${fav.length ? `<button class="ctab fv ${catSel === 'fav' ? 'on' : ''}" data-cat="fav">★ Frecuentes</button>` : ''}${cats.filter(ct => prods.some(p => p.cat === ct.id)).map(ct => `<button class="ctab ${ct.id === catSel ? 'on' : ''}" data-cat="${ct.id}" style="--cc:${ccol.get(ct.id)}">${esc(ct.name)}</button>`).join('')}</div><div class="plist" id="prods" data-keep="prods" role="listbox"></div></div>`;
+  // cabecera del panel (como Fudo): barra de color según el estado de la mesa, con ✓ cobrar y ✎ más opciones, y una línea de datos
+  const stCls = o.cuenta ? 'bill' : o.id ? 'busy' : P && P.resv ? 'res' : 'free';
+  const panelHead = !PANEL ? '' : `<div class="sd-head ${stCls}"><button type="button" class="btn ghost sm only-narrow" id="back">← Mesas</button><b>MESA ${esc(P.mesa)}</b><span class="sd-num">${o.id ? '#' + esc(o.num) : o.cuenta ? '' : P.resv ? 'reservada' : 'libre'}</span><span class="sd-sp"></span>${o.id && can('cobrar') ? `<button type="button" class="ib" id="hchk" title="Cobrar" aria-label="Cobrar">✓</button>` : ''}<button type="button" class="ib" id="hedit" title="Más opciones" aria-label="Más opciones">✎</button></div>
+    <div class="sd-info">${o.pax ? `<button type="button" class="lnk" id="paxe" aria-expanded="${paxOpen}" title="Cambiar la cantidad de personas">${o.pax} persona${o.pax > 1 ? 's' : ''} ✎</button>` : 'Sin cargar personas'}${o.cliente && o.cliente.nombre ? ' · ' + esc(o.cliente.nombre) : ''}${o.id ? ` · ${esc(o.canal || 'Salón')} · ${fecha(o.creado)} ${hhmm(o.creado)} · ${esc(o.mozo || o.por)}` : P.resv ? ` · reserva ${esc(P.resv.hora)} ${esc(P.resv.nombre)}` : ' · mesa libre'}${o.nota ? `<span class="nota">» ${esc(o.nota)}</span>` : ''}${o.cliente && o.cliente.id && saldoCliente(o.cliente.id) > 0 ? ` <span class="pill warn">Debe ${money(saldoCliente(o.cliente.id))}</span>` : ''}</div>
+    ${!o.pax || paxOpen ? `<div class="pax" role="group" aria-label="Personas"><span class="pl ${o.pax ? '' : 'ask'}">${o.pax ? 'Personas' : '¿Cuántos son?'}</span>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<button type="button" class="px ${o.pax === n ? 'on' : ''}" data-px="${n}">${n}</button>`).join('')}<button type="button" class="px ${o.pax > 8 ? 'on' : ''}" data-px="more">${o.pax > 8 ? o.pax : '9+'}</button></div>` : ''}
+    <div class="sd-add"><button type="button" class="plus ${cartaOpen ? 'on' : ''}" id="plus" aria-label="Carta completa" title="Carta completa">＋</button><div class="sd-q"><input class="search" id="q" data-live placeholder="Buscar producto…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Buscar producto"><button class="sclr" id="qx" type="button" aria-label="Borrar búsqueda" hidden>×</button><div class="qres" id="qres" role="listbox" hidden></div></div></div>
+    ${fav.length ? `<div class="favs" role="group" aria-label="Favoritos">${fav.slice(0, 10).map(p => `<button type="button" class="fc" data-fp="${p.id}" style="--cc:${ccol.get(p.cat) || 'var(--acc)'}">${esc(p.name)}${pendQ.get(p.id) ? `<i>${pendQ.get(p.id)}</i>` : ''}</button>`).join('')}</div>` : ''}`;
+  el.innerHTML = `<div class="order ${PANEL ? 'sal has-sel' + (cartaOpen ? ' carta-open' : '') : mobTab === 'ticket' ? 'show-ticket' : ''}">
+    <section class="carta${PANEL && !cartaOpen ? ' sal-left' : ''}" data-keep="${PANEL && !cartaOpen ? 'map' : 'carta'}">${PANEL ? (cartaOpen ? `
+      <div class="bar tight"><button class="btn ghost sm" id="cclose">← Mesas</button><h2>${esc(orderLabel(o))}</h2></div>${cwrapHtml}` : P.mapInner) : `
       <div class="bar tight"><button class="btn ghost sm" id="back">← Volver</button><h2>${esc(orderLabel(o))}</h2></div>
       ${closed ? empty('Pedido ' + o.estado, o.estado === 'cerrada' ? 'Cobrado ' + fecha(o.cerrado) + ' ' + hhmm(o.cerrado) + (o.cobro ? ' por ' + o.cobro : '') : o.motivo || '') : `
       <div class="psb">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 20)}<input class="search" id="q" data-live placeholder="Buscar producto…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Buscar producto"><button class="sclr" id="qx" type="button" aria-label="Borrar búsqueda" hidden>×</button></div>
       <div class="cwrap"><div class="ctabs" id="ctabs" data-keep="rail">${fav.length ? `<button class="ctab fv ${catSel === 'fav' ? 'on' : ''}" data-cat="fav">★ Frecuentes</button>` : ''}${cats.filter(ct => prods.some(p => p.cat === ct.id)).map(ct => `<button class="ctab ${ct.id === catSel ? 'on' : ''}" data-cat="${ct.id}" style="--cc:${ccol.get(ct.id)}">${esc(ct.name)}</button>`).join('')}</div>
       <div class="plist" id="prods" data-keep="prods" role="listbox"></div></div>`}
+    `}
     </section>
     <section class="ticket">
-      <div class="tk-head"><b>${esc(orderLabel(o))}</b><span class="muted">${closed && o.pax ? o.pax + ' pers · ' : ''}abierto ${hhmm(o.creado)} · ${esc(o.mozo || o.por)}</span>
+      ${PANEL ? panelHead : `<div class="tk-head"><b>${esc(orderLabel(o))}</b><span class="muted">${closed && o.pax ? o.pax + ' pers · ' : ''}abierto ${hhmm(o.creado)} · ${esc(o.mozo || o.por)}</span>
         ${o.tipo === 'mesa' && !closed ? `<div class="pax" role="group" aria-label="Personas"><span class="pl ${o.pax ? '' : 'ask'}">${o.pax ? 'Personas' : '¿Cuántos son?'}</span>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<button type="button" class="px ${o.pax === n ? 'on' : ''}" data-px="${n}">${n}</button>`).join('')}<button type="button" class="px ${o.pax > 8 ? 'on' : ''}" data-px="more">${o.pax > 8 ? o.pax : '9+'}</button></div>` : ''}
         ${o.cliente && (o.cliente.tel || o.cliente.dir) ? `<span class="muted">${esc(o.cliente.tel || '')} ${o.cliente.dir ? '· ' + esc(o.cliente.dir) : ''}</span>` : ''}
         ${o.cliente?.id && saldoCliente(o.cliente.id) > 0 ? `<span class="pill warn">Debe ${money(saldoCliente(o.cliente.id))}</span>` : ''}
-        ${o.pagoPref ? `<span class="pill">Paga con: ${esc(o.pagoPref)}</span>` : ''}${o.nota ? `<span class="nota">» ${esc(o.nota)}</span>` : ''}</div>
-      <div class="items" data-keep="items">${o.items.map((it, i) => lineHtml(it, i)).join('') || empty('Sin productos', 'Tocá un producto para sumarlo')}</div>
+        ${o.pagoPref ? `<span class="pill">Paga con: ${esc(o.pagoPref)}</span>` : ''}${o.nota ? `<span class="nota">» ${esc(o.nota)}</span>` : ''}</div>`}
+      <div class="items" data-keep="items">${o.items.map((it, i) => lineHtml(it, i)).join('') || empty('Sin productos', PANEL ? 'Buscá arriba o tocá ＋ para abrir la carta' : 'Tocá un producto para sumarlo')}</div>
       <div class="tot">
         ${c.desc || o.envio || o.propina ? `<div class="row"><span>Subtotal</span><span>${money(c.sub)}</span></div>` : ''}
         ${c.desc ? `<div class="row"><span>Descuento ${o.desc.tipo === '%' ? o.desc.v + '%' : ''}</span><span>−${money(c.desc)}</span></div>` : ''}
@@ -446,22 +520,22 @@ VIEWFN.orden = el => {
         <button class="btn pri wide" id="send" ${pend ? '' : 'disabled'}>Enviar a cocina${pend ? ` (${pend})` : ''}</button>
         ${can('cobrar') ? `<button class="btn ok wide" id="cobrar" ${o.items.length ? '' : 'disabled'}>Cobrar ${money(c.resta)}</button>` : ''}
         <div class="acts2">
-          <button class="btn" id="cuenta">Precuenta</button>
-          <button class="btn" id="desc" ${can('desc') ? '' : 'disabled'}>Descuento</button>
+          <button class="btn" id="cuenta" ${o.id ? '' : 'disabled'}>Precuenta</button>
+          <button class="btn" id="desc" ${can('desc') && o.id ? '' : 'disabled'}>Descuento</button>
           <button class="btn" id="mas" aria-haspopup="menu" aria-expanded="false">Más ▾</button>
           <div class="mas-pop" id="masp" role="menu" hidden>
-            ${o.tipo === 'mesa' ? `<button class="btn ghost" id="mover" role="menuitem">Mover / juntar mesa</button><button class="btn ghost" id="nom" role="menuitem">Nombre de la mesa${o.cliente?.nombre ? ' ✓' : ''}</button>` : '<button class="btn ghost" id="cli" role="menuitem">Cliente y envío</button>'}
+            ${o.tipo === 'mesa' ? `${o.id ? '<button class="btn ghost" id="mover" role="menuitem">Mover / juntar mesa</button>' : ''}<button class="btn ghost" id="nom" role="menuitem">Nombre de la mesa${o.cliente?.nombre ? ' ✓' : ''}</button>` : '<button class="btn ghost" id="cli" role="menuitem">Cliente y envío</button>'}
             <button class="btn ghost" id="nota" role="menuitem">Nota del pedido${o.nota ? ' ✓' : ''}</button>
-            <button class="btn ghost danger-t" id="anular" role="menuitem">${o.items.length ? 'Anular pedido' : 'Borrar pedido'}</button>
+            ${o.id ? `<button class="btn ghost danger-t" id="anular" role="menuitem">${o.items.length ? 'Anular pedido' : 'Borrar pedido'}</button>` : ''}
           </div>
         </div>
       </div>      </div>`}
     </section>
-    <button class="mob-toggle" id="mobt">${mobTab === 'carta' ? `Ver pedido · ${sum(o.items, i => i.q)} · ${money(c.total)}` : '← Volver a la carta'}</button>
+    ${PANEL ? (cartaOpen ? `<button class="mob-toggle" id="mobt">Ver pedido · ${sum(o.items, i => i.q)} · ${money(c.total)}</button>` : '') : `<button class="mob-toggle" id="mobt">${mobTab === 'carta' ? `Ver pedido · ${sum(o.items, i => i.q)} · ${money(c.total)}` : '← Volver a la carta'}</button>`}
   </div>`;
 
-  $('#back').onclick = () => {
-    const cur = DB.get('orders', o.id);
+  const backPage = () => {
+    const cur = curO();
     // mesa abierta de un toque y sin nada cargado: se descarta sola (si venía de una reserva, la reserva vuelve a estar confirmada)
     if (cur && cur.estado === 'abierta' && cur.tipo === 'mesa' && !cur.items.length && !(cur.pagos || []).length && !cur.nota && !(cur.cliente && !cur.resId)) {
       DB.del('orders', cur.id);
@@ -470,18 +544,32 @@ VIEWFN.orden = el => {
     }
     go(o.tipo === 'mesa' ? 'salon' : 'pedidos');
   };
-  $('#mobt').onclick = () => { mobTab = mobTab === 'carta' ? 'ticket' : 'carta'; mobAuto = false; render(); };
-  const save = patch => DB.put('orders', { ...DB.get('orders', o.id), ...patch });
+  if ($('#back')) $('#back').onclick = PANEL ? () => go('salon') : backPage;
+  if ($('#mobt')) $('#mobt').onclick = PANEL ? () => { cartaOpen = false; render(); } : () => { mobTab = mobTab === 'carta' ? 'ticket' : 'carta'; mobAuto = false; render(); };
+  const save = patch => DB.put('orders', { ...curO(), ...patch });
 
   if (closed) {
     $('#print').onclick = () => queuePrint(ticketHTML(o), 'ticket');
     $('#reopen') && ($('#reopen').onclick = () => confirmBox('¿Reabrir? Se borran los pagos registrados (el stock ya descontado no se devuelve).', () => save({ estado: 'abierta', pagos: [], cerrado: null, cajaId: null })));
     return;
   }
-  const grid = $('#prods'), q = $('#q'), qx = $('#qx');
+  const grid = $('#prods'), q = $('#q'), qx = $('#qx'), res = $('#qres');
   let list = [], hi = -1;
   const rowHtml = (p, i, srch) => { const pr = promoFor(p), out = sinStock(p), n = pendQ.get(p.id) || 0; return `<button type="button" class="prod ${out ? 'out' : ''} ${i === hi ? 'hi' : ''} ${n ? 'in' : ''}" data-p="${p.id}" role="option" style="--cc:${ccol.get(p.cat) || 'var(--acc)'}">${n ? `<i class="qn">${n}</i>` : ''}<span class="pi"><span class="pn"><b>${esc(p.name)}</b>${srch && cname.get(p.cat) ? `<small>${esc(cname.get(p.cat))}</small>` : ''}</span><span class="pp">${out ? '<em>sin stock</em>' : ''}${pr ? `<i class="promo">−${pr.pct}%</i>` : ''}${money(p.price)}</span></span>${p.img ? `<img src="${esc(p.img)}" alt="" loading="lazy">` : ''}</button>`; };
   const drawProds = () => {
+    if (PANEL) { // panel: la grilla de la carta solo se arma por categoría; lo que se escribe aparece en una lista debajo del buscador (Enter suma el primero)
+      if (grid) {
+        grid.className = 'plist';
+        grid.innerHTML = (catSel === 'fav' ? fav : prods.filter(p => p.cat === catSel)).map(p => rowHtml(p, null, false)).join('') || '<p class="muted pnone">Sin productos en esta categoría</p>';
+        $$('.prod', grid).forEach(b => b.onclick = () => pick(DB.get('prods', b.dataset.p)));
+      }
+      const t = q.value.trim(); list = sk(t) ? search(t).slice(0, 40) : [];
+      if (hi >= list.length) hi = list.length - 1;
+      qx.hidden = !t; res.hidden = !t;
+      res.innerHTML = !t ? '' : list.map((p, i) => { const pr = promoFor(p), out = sinStock(p); return `<button type="button" class="qr ${i === hi ? 'hi' : ''} ${out ? 'out' : ''}" data-p="${p.id}" role="option"><span><b>${esc(p.name)}</b><small>${esc(cname.get(p.cat) || '')}${out ? ' · sin stock' : ''}</small></span><em>${pr ? `<i class="promo">−${pr.pct}%</i> ` : ''}${money(p.price)}</em></button>`; }).join('') || `<p class="muted pnone">No hay «${esc(t)}» en la carta</p>`;
+      $$('.qr', res).forEach(b => b.onclick = () => pick(DB.get('prods', b.dataset.p)));
+      return;
+    }
     const t = q.value.trim(), srch = !!sk(t);
     list = srch ? search(t) : catSel === 'fav' ? fav : prods.filter(p => p.cat === catSel);
     if (hi >= list.length) hi = list.length - 1;
@@ -491,8 +579,8 @@ VIEWFN.orden = el => {
     grid.innerHTML = list.map((p, i) => rowHtml(p, i, srch)).join('') || `<p class="muted pnone">${srch ? `No hay «${esc(t)}» en la carta` : 'Sin productos en esta categoría'}</p>`;
     $$('.prod', grid).forEach(b => b.onclick = () => pick(DB.get('prods', b.dataset.p)));
   };
-  const paintHi = () => $$('.prod', grid).forEach((b, i) => { b.classList.toggle('hi', i === hi); i === hi && b.scrollIntoView({ block: 'nearest' }); });
-  const pick = p => { if (!p) return; ordQ = ''; q.value = ''; hi = -1; addProduct(p); };
+  const paintHi = () => $$(PANEL ? '.qr' : '.prod', PANEL ? res : grid).forEach((b, i) => { b.classList.toggle('hi', i === hi); i === hi && b.scrollIntoView({ block: 'nearest' }); });
+  const pick = p => { if (!p) return; ordQ = ''; q.value = ''; hi = -1; if (PANEL) drawProds(); addProduct(p); };
   q.value = ordQ; if (ordQ) hi = 0;
   q.oninput = () => { ordQ = q.value; hi = sk(q.value) ? 0 : -1; drawProds(); };
   q.onkeydown = e => {
@@ -506,15 +594,15 @@ VIEWFN.orden = el => {
   drawProds();
   if (!document.querySelector('.modal-bg') && (hadFocus || matchMedia('(pointer:fine)').matches)) { q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch { } }
 
-  const closePanel = () => { ordOpen = null; if (mobAuto) { mobTab = 'carta'; mobAuto = false; } };
+  const closePanel = () => { ordOpen = null; if (mobAuto) { if (PANEL) cartaOpen = true; else mobTab = 'carta'; mobAuto = false; } };
   const addProduct = p => {
     const groups = (p.mods || []).map(id => DB.get('mods', id)).filter(Boolean);
     const stationOf = () => p.station || settings().estaciones[0];
     // un panel abierto que ya está completo se cierra solo cuando se suma otro producto
-    const prev = ordOpen && DB.get('orders', o.id).items.find(i => i.id === ordOpen);
+    const prev = ordOpen && peek().items.find(i => i.id === ordOpen);
     if (prev && !itFalta(prev).length) closePanel();
     const push = (mods, nota, qty = 1, price) => {
-      const cur = DB.get('orders', o.id);
+      const cur = curO();
       const pr = price ?? p.price;
       const promo = price == null ? promoFor(p) : null;
       if (promo) mods = mods.concat({ g: 'promo', n: promo.nombre + ' −' + promo.pct + '%', p: -Math.round((pr + sum(mods, m => m.p)) * promo.pct / 100), pct: promo.pct });
@@ -528,17 +616,17 @@ VIEWFN.orden = el => {
     // como en Fudo: se suma al toque. Si tiene algo obligatorio (ej: "elegí 2 cervezas") las opciones se abren ahí abajo, en el mismo ticket;
     // los extras opcionales se agregan después, tocando el renglón.
     if (!groups.some(g => gNeed(g) > 0)) return push([], '');
-    const cur = DB.get('orders', o.id), promo = promoFor(p);
+    const cur = curO(), promo = promoFor(p);
     const it = { id: uid(), pid: p.id, n: p.name, p: p.price, q: 1, mods: promo ? [{ g: 'promo', n: promo.nombre + ' −' + promo.pct + '%', p: -Math.round(p.price * promo.pct / 100), pct: promo.pct }] : [], nota: '', station: stationOf(), by: ME.name };
     cur.items.push(it);
     ordOpen = it.id; ordFlash = it.id;
-    if (matchMedia('(max-width:760px)').matches && mobTab !== 'ticket') { mobTab = 'ticket'; mobAuto = true; }
+    if (matchMedia('(max-width:760px)').matches) { if (PANEL) { if (cartaOpen) { cartaOpen = false; mobAuto = true; } } else if (mobTab !== 'ticket') { mobTab = 'ticket'; mobAuto = true; } }
     DB.put('orders', cur);
     toast('+ ' + p.name + (promo ? ' · ' + promo.nombre : ''));
   };
   // cambios en las opciones de un renglón (se guardan al toque)
   const changeItem = (idx, fn) => {
-    const cur = DB.get('orders', o.id), it = cur.items[idx]; if (!it || it.sent) return;
+    const cur = curO(), it = cur.items[idx]; if (!it || it.sent) return;
     it.mods = it.mods || [];
     if (fn(it) === false) return;
     const pm = it.mods.find(m => m.g === 'promo' && m.pct); // el descuento de la promo sigue al precio con las opciones
@@ -548,8 +636,8 @@ VIEWFN.orden = el => {
     else if (ordOpen === it.id && gs.length && gs.every(g => gNeed(g) > 0 && (gRadio(g) || gCount(it, g) >= gMax(g)))) closePanel(); // todo elegido y completo: se cierra solo
     DB.put('orders', cur);
   };
-  $$('[data-oc]', el).forEach(b => b.onclick = () => changeItem(+b.dataset.oc, it => {
-    const g = DB.get('mods', b.dataset.g), op = g && g.opts.find(x => x.n === b.dataset.n); if (!op) return false;
+  const pickOpt = (idx, gid, on) => changeItem(idx, it => {
+    const g = DB.get('mods', gid), op = g && g.opts.find(x => x.n === on); if (!op) return false;
     const c = it.mods.filter(m => m.g === g.id && m.n === op.n).length;
     if (gRadio(g)) {
       if (c) { if (gNeed(g)) return false; it.mods = it.mods.filter(m => m.g !== g.id); }
@@ -557,27 +645,35 @@ VIEWFN.orden = el => {
     } else if (c >= oMax(g, op)) { toast(op.max > 0 && c >= op.max ? `Máximo ${op.max} de ${op.n}` : `Ya elegiste ${gMax(g)} en ${g.name}`, 1); return false; }
     else if (gCount(it, g) >= gMax(g)) { toast(`Ya elegiste ${gMax(g)} en ${g.name}`, 1); return false; }
     else it.mods.push({ g: g.id, n: op.n, p: op.p || 0 });
-  }));
+  });
+  $$('[data-oc]', el).forEach(b => b.onclick = () => pickOpt(+b.dataset.oc, b.dataset.g, b.dataset.n));
+  $$('[data-xs]', el).forEach(sel => sel.onchange = () => {
+    const idx = +sel.dataset.xs, gid = sel.dataset.g, v = sel.value, g = DB.get('mods', gid);
+    sel.blur(); // si no, el desplegable seguiría con el foco y la pantalla no se actualizaría
+    if (!g) return;
+    if (!v) return changeItem(idx, it => { if (!gRadio(g)) return false; it.mods = (it.mods || []).filter(m => m.g !== gid); });
+    pickOpt(idx, gid, v);
+  });
   $$('[data-mx]', el).forEach(b => b.onclick = e => { e.stopPropagation(); changeItem(+b.dataset.mx, it => { const k = it.mods.map((m, j) => m.g === b.dataset.g && m.n === b.dataset.n ? j : -1).filter(j => j >= 0).pop(); if (k == null) return false; it.mods.splice(k, 1); }); });
   $$('[data-done]', el).forEach(b => b.onclick = () => { closePanel(); render(); });
-  $$('[data-quit]', el).forEach(b => b.onclick = () => { const cur = DB.get('orders', o.id); cur.items.splice(+b.dataset.quit, 1); closePanel(); DB.put('orders', cur); });
+  $$('[data-quit]', el).forEach(b => b.onclick = () => { const cur = curO(); cur.items.splice(+b.dataset.quit, 1); closePanel(); DB.put('orders', cur); });
   $$('[data-note]', el).forEach(inp => {
     let t = null;
-    const saveNote = () => { clearTimeout(t); const cur = DB.get('orders', o.id), it = cur.items[+inp.dataset.note], v = inp.value.trim(); if (it && !it.sent && (it.nota || '') !== v) { it.nota = v; DB.put('orders', cur); } };
+    const saveNote = () => { clearTimeout(t); const cur = curO(), it = cur.items[+inp.dataset.note], v = inp.value.trim(); if (it && !it.sent && (it.nota || '') !== v) { it.nota = v; DB.put('orders', cur); } };
     inp.oninput = () => { clearTimeout(t); t = setTimeout(saveNote, 350); };
     inp.onblur = saveNote;
-    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); saveNote(); const it = DB.get('orders', o.id).items[+inp.dataset.note]; if (it && !itFalta(it).length) closePanel(); render(); } else if (e.key === 'Escape') { e.preventDefault(); inp.blur(); } };
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); saveNote(); const it = curO().items[+inp.dataset.note]; if (it && !itFalta(it).length) closePanel(); render(); } else if (e.key === 'Escape') { e.preventDefault(); inp.blur(); } };
   });
 
-  $$('[data-qc]', el).forEach(b => b.onclick = () => { const cur = DB.get('orders', o.id), it = cur.items[+b.dataset.qc]; if (!it || it.sent) return; it.nota = notaToggle(it.nota, b.dataset.t); DB.put('orders', cur); });
+  $$('[data-qc]', el).forEach(b => b.onclick = () => { const cur = curO(), it = cur.items[+b.dataset.qc]; if (!it || it.sent) return; it.nota = notaToggle(it.nota, b.dataset.t); DB.put('orders', cur); });
   $$('[data-q]', el).forEach(b => b.onclick = () => {
-    const cur = DB.get('orders', o.id), it = cur.items[+b.dataset.q], d = +b.dataset.d;
+    const cur = curO(), it = cur.items[+b.dataset.q], d = +b.dataset.d;
     if (it.sent && d < 0 && !can('anular')) return toast('Ya se envió: pedile al encargado', 1);
     const apply = motivo => { it.q += d; if (motivo) (cur.bajas = cur.bajas || []).push({ n: it.n, q: 1, motivo, por: ME.name, t: Date.now() }); if (it.q <= 0) cur.items.splice(+b.dataset.q, 1); DB.put('orders', cur); };
     if (it.sent && d < 0) ask(`Sacar 1 ${it.n}`, [{ name: 'm', label: 'Motivo', value: 'Error de carga' }], v => apply(v.m || 'Sin motivo'), 'Sacar'); else apply();
   });
   $$('[data-edit]', el).forEach(d => d.onclick = () => {
-    const it = DB.get('orders', o.id).items[+d.dataset.edit];
+    const it = curO().items[+d.dataset.edit];
     if (!it) return;
     if (it.sent) return toast('Ya se envió a cocina');
     if (ordOpen === it.id) closePanel(); else ordOpen = it.id;
@@ -592,13 +688,13 @@ VIEWFN.orden = el => {
     pop.addEventListener('click', e => { if (e.target.closest('button')) hideP(); });
   }
   $('#send').onclick = () => {
-    const cur = DB.get('orders', o.id), bad = ordFalta(cur);
+    const cur = curO(), bad = ordFalta(cur);
     if (bad) { ordOpen = bad.id; render(); return toast(`Falta elegir las opciones de ${bad.n}`, 1); }
     sendKitchen(cur);
     // mesa: una vez enviada la comanda se vuelve sola al salón (un toque menos); mostrador y delivery se quedan para cobrar
-    if (cur.tipo === 'mesa') { go('salon'); toast('Enviada a cocina · ' + orderLabel(cur)); }
+    if (cur.tipo === 'mesa') { if (PANEL) { cartaOpen = false; ordOpen = null; } else go('salon'); toast('Enviada a cocina · ' + orderLabel(cur)); }
   };
-  $('#cuenta').onclick = () => { const cur = DB.get('orders', o.id); save({ cuenta: true }); queuePrint(ticketHTML(cur, 'PRECUENTA'), 'ticket'); };
+  $('#cuenta').onclick = () => { const cur = curO(); save({ cuenta: true }); queuePrint(ticketHTML(cur, 'PRECUENTA'), 'ticket'); };
   $('#desc').onclick = () => {
     const L = settings().descuentos || [];
     if (!L.length) return descCustom();
@@ -625,21 +721,23 @@ VIEWFN.orden = el => {
     bindClienteLookup($('.modal'));
   });
   $$('[data-px]', el).forEach(b => b.onclick = () => {
+    paxOpen = false;
     if (b.dataset.px === 'more') return ask('Personas en la mesa', [{ name: 'pax', label: 'Cantidad', type: 'number', inputmode: 'numeric', value: o.pax > 8 ? o.pax : 9 }], v => save({ pax: Math.max(0, +v.pax || 0) }), 'Listo');
     save({ pax: +b.dataset.px });
   });
   $('#nom') && ($('#nom').onclick = () => ask('Nombre de la mesa', [{ name: 'nombre', label: 'Nombre (opcional)', value: o.cliente?.nombre || '' }], v => save({ cliente: v.nombre ? { ...(o.cliente || {}), nombre: v.nombre } : null }), 'Guardar'));
   $('#mover') && ($('#mover').onclick = () => ask('Mover a otra mesa', [{ name: 'mesa', label: 'Mesa destino' }], v => {
     const m = v.mesa.trim().toUpperCase(); if (!m) return false;
+    if (!allTables().includes(m)) { toast('No existe la mesa ' + m, 1); return false; }
     const busy = DB.list('orders').find(x => x.estado === 'abierta' && x.tipo === 'mesa' && x.mesa === m && x.id !== o.id);
     if (busy) confirmBox(`La mesa ${m} está ocupada. ¿Juntar las dos cuentas?`, () => {
-      const cur = DB.get('orders', o.id); DB.put('orders', { ...busy, items: busy.items.concat(cur.items), pagos: (busy.pagos || []).concat(cur.pagos || []), pax: (busy.pax || 0) + (cur.pax || 0) });
-      DB.put('orders', { ...cur, estado: 'anulada', motivo: 'Unida a mesa ' + m, items: [], pagos: [] }); go('orden', busy.id);
+      const cur = curO(); DB.put('orders', { ...busy, items: busy.items.concat(cur.items), pagos: (busy.pagos || []).concat(cur.pagos || []), pax: (busy.pax || 0) + (cur.pax || 0) });
+      DB.put('orders', { ...cur, estado: 'anulada', motivo: 'Unida a mesa ' + m, items: [], pagos: [] }); selMesa(busy.mesa);
     }, 'Juntar');
-    else save({ mesa: m });
+    else { save({ mesa: m }); selMesa(m); }
   }, 'Mover'));
-  $('#anular').onclick = () => {
-    const cur = DB.get('orders', o.id);
+  $('#anular') && ($('#anular').onclick = () => {
+    const cur = curO();
     if (!cur.items.length) { DB.del('orders', o.id); return go(o.tipo === 'mesa' ? 'salon' : 'pedidos'); }
     if (!can('anular')) return toast('Solo el encargado puede anular', 1);
     ask('Anular ' + orderLabel(cur), [{ name: 'motivo', label: 'Motivo', ph: 'Ej: se fueron, error de carga' }], v => {
@@ -648,10 +746,19 @@ VIEWFN.orden = el => {
       syncInbox(cur, 'rechazado');
       go(o.tipo === 'mesa' ? 'salon' : 'pedidos');
     }, 'Anular');
-  };
+  });
   $('#cobrar') && ($('#cobrar').onclick = () => cobrar(o.id));
+  if (PANEL) {
+    if (!cartaOpen) P.bindMap();
+    $('#plus').onclick = () => { cartaOpen = !cartaOpen; render(); };
+    $('#cclose') && ($('#cclose').onclick = () => { cartaOpen = false; render(); });
+    $$('[data-fp]', el).forEach(b => b.onclick = () => pick(DB.get('prods', b.dataset.fp)));
+    $('#hchk') && ($('#hchk').onclick = () => cobrar(o.id));
+    $('#hedit').onclick = () => $('#mas').click();
+    $('#paxe') && ($('#paxe').onclick = () => { paxOpen = !paxOpen; render(); });
+  }
   { const f = $('.it.flash', el) || $('.it.open', el); if (f && (ordFlash || ordOpen)) f.scrollIntoView({ block: 'nearest' }); ordFlash = null; }
-};
+}
 
 function sendKitchen(o) {
   const nuevos = o.items.filter(i => !i.sent);
@@ -678,7 +785,8 @@ function cobrar(id, entregar) {
   if (!caja) return abrirCaja(() => cobrar(id, entregar), 'Abrí la caja para cobrar');
   const o0 = DB.get('orders', id);
   const bad0 = ordFalta(o0);
-  if (bad0) { ordWant = bad0.id; toast(`Falta elegir las opciones de ${bad0.n}`, 1); if (route.v === 'orden' && route.id === id) { ordOpen = bad0.id; render(); } else go('orden', id); return; }
+  if (bad0) { ordWant = bad0.id; toast(`Falta elegir las opciones de ${bad0.n}`, 1); let rid = null; try { rid = route.id && decodeURIComponent(route.id); } catch { }
+    if ((route.v === 'orden' && route.id === id) || (route.v === 'salon' && o0.tipo === 'mesa' && rid === o0.mesa)) { ordOpen = bad0.id; render(); } else go('orden', id); return; }
   if (o0.items.some(i => !i.sent) && o0.tipo === 'mesa') sendKitchen(o0);
   const s = settings();
   const prev = (o0.pagos || []).length;

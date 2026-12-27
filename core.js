@@ -378,7 +378,7 @@ addEventListener('hashchange', () => render());
 BUS.on('*', c => {
   if (c === 'prints' || c === 'public') return;
   if (c === 'settings') applyTheme();
-  clearTimeout(rerenderT); rerenderT = setTimeout(() => render(true), route.v === 'orden' ? 0 : 80);
+  clearTimeout(rerenderT); rerenderT = setTimeout(() => render(true), route.v === 'orden' || (route.v === 'salon' && route.id) ? 0 : 80);
 });
 setInterval(() => { if (['salon', 'pedidos', 'cocina'].includes(route.v)) render(true); }, 30000);
 const VIEWFN = {};
@@ -387,7 +387,12 @@ function render(soft) {
   parse();
   if (!ME) { if (soft && $('.login .keys')) return; return viewLogin(); }
   const allowed = viewsOf(ME.role);
-  if (route.v === 'orden' && route.id) return shell(VIEWFN.orden, soft);
+  if (route.v === 'orden' && route.id) {
+    // una mesa abierta no tiene pantalla propia: se atiende en el salón, con el plano a un costado (como Fudo)
+    const oo = DB.get('orders', route.id);
+    if (oo && oo.tipo === 'mesa' && oo.estado === 'abierta' && allowed.includes('salon')) { location.replace('#salon/' + encodeURIComponent(oo.mesa)); return; }
+    return shell(VIEWFN.orden, soft);
+  }
   if (!allowed.includes(route.v)) return go(allowed[0]);
   shell(VIEWFN[route.v], soft);
 }
