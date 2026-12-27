@@ -182,12 +182,13 @@ VIEWFN.salon = el => {
     const m = b.dataset.m;
     const o = abiertas.find(x => x.mesa === m);
     if (o) return go('orden', o.id);
+    // un toque y ya estás cargando: sin ventanita. Las personas se eligen arriba del ticket (1 a 8) cuando quieras.
+    const ya = DB.list('orders').find(x => x.estado === 'abierta' && x.tipo === 'mesa' && x.mesa === m);
+    if (ya) return go('orden', ya.id); // doble toque: no abrir dos veces la misma mesa
     const r = resHoy.find(x => x.mesa === m);
-    ask('Abrir mesa ' + m, [{ name: 'pax', label: 'Personas', type: 'number', inputmode: 'numeric', value: r?.pax || 2 }, { name: 'nombre', label: 'Nombre (opcional)', value: r?.nombre || '' }], v => {
-      const n = newOrder({ tipo: 'mesa', canal: 'Salón', mesa: m, pax: +v.pax || 0, mozo: ME.name, cliente: v.nombre ? { nombre: v.nombre, tel: r?.tel || '' } : null });
-      if (r) DB.put('reservas', { ...r, estado: 'sentada' });
-      go('orden', n.id);
-    }, 'Abrir');
+    const n = newOrder({ tipo: 'mesa', canal: 'Salón', mesa: m, pax: r?.pax || 0, mozo: ME.name, cliente: r?.nombre ? { nombre: r.nombre, tel: r.tel || '' } : null, ...(r ? { resId: r.id } : {}) });
+    if (r) DB.put('reservas', { ...r, estado: 'sentada' });
+    go('orden', n.id);
   });
 };
 
@@ -345,6 +346,7 @@ function acceptOnline(i) {
 
 /* ───────── pantalla de pedido / mesa ───────── */
 let catSel = null, mobTab = 'carta', lastOrder = null, ordQ = '', ordFlash = null, ordOpen = null, ordWant = null, mobAuto = false;
+const CCOL = ['#f2b800', '#d6422f', '#2f8f5b', '#2b6cb0', '#e8791d', '#7a4fb5', '#1f9aa8', '#c2487b']; // un color por categoría: se ubican de un vistazo
 // Opciones de un renglón del ticket (grupos modificadores). Se eligen ahí mismo, debajo del producto, sin abrir otra pantalla.
 // Cada opción se puede elegir varias veces (Happy hour = 2 cervezas, pueden ser iguales); tope del grupo = max, tope por opción = opts[].max.
 const gMax = g => g.max > 0 ? g.max : 99, gRadio = g => gMax(g) === 1, oMax = (g, o) => o.max > 0 ? Math.min(o.max, gMax(g)) : gMax(g);
@@ -373,10 +375,14 @@ VIEWFN.orden = el => {
   const s = settings();
   const cats = DB.list('cats').sort((a, b) => a.pos - b.pos);
   const prods = DB.list('prods').filter(p => p.active !== false && p.sellAlone !== false).sort((a, b) => a.pos - b.pos);
-  const keepScroll = lastOrder === o.id && el.querySelector('.items') ? el.querySelector('.items').scrollTop : 0;
   if (lastOrder !== o.id) { lastOrder = o.id; catSel = null; mobTab = 'carta'; ordQ = ''; ordOpen = ordWant; ordWant = null; mobAuto = false; }
   else if (ordWant) { ordOpen = ordWant; ordWant = null; }
-  const fav = prods.filter(p => p.fav);
+  // "Frecuentes": los favoritos que marcaste + lo más vendido (ventas cerradas, para que no se reordene mientras cargás)
+  const fav = prods.filter(p => p.fav).slice(0, 16);
+  { const m = {}; DB.list('orders').forEach(x => { if (x.estado === 'cerrada') (x.items || []).forEach(i => { m[i.pid] = (m[i.pid] || 0) + i.q; }); });
+    prods.filter(p => m[p.id]).sort((a, b) => m[b.id] - m[a.id] || a.pos - b.pos).forEach(p => { if (fav.length < 12 && !fav.includes(p)) fav.push(p); }); }
+  const ccol = new Map(cats.map((ct, i) => [ct.id, CCOL[i % CCOL.length]]));
+  const pendQ = new Map(); o.items.forEach(i => { if (!i.sent) pendQ.set(i.pid, (pendQ.get(i.pid) || 0) + i.q); });
   if (!catSel || (catSel !== 'fav' && !cats.find(c => c.id === catSel))) catSel = fav.length ? 'fav' : cats[0]?.id;
   const c = orderCalc(o), closed = o.estado !== 'abierta';
   const pend = o.items.filter(i => !i.sent).length;
@@ -410,19 +416,20 @@ VIEWFN.orden = el => {
         <div class="it-p">${money(itemTotal(it))}${it.sent ? '<small>enviado</small>' : ''}</div>${isOpen ? optsPanel(it, i) : ''}</div>`;
   };
   el.innerHTML = `<div class="order ${mobTab === 'ticket' ? 'show-ticket' : ''}">
-    <section class="carta">
+    <section class="carta" data-keep="carta">
       <div class="bar tight"><button class="btn ghost sm" id="back">← Volver</button><h2>${esc(orderLabel(o))}</h2></div>
       ${closed ? empty('Pedido ' + o.estado, o.estado === 'cerrada' ? 'Cobrado ' + fecha(o.cerrado) + ' ' + hhmm(o.cerrado) + (o.cobro ? ' por ' + o.cobro : '') : o.motivo || '') : `
       <div class="psb">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 20)}<input class="search" id="q" data-live placeholder="Buscar producto…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Buscar producto"><button class="sclr" id="qx" type="button" aria-label="Borrar búsqueda" hidden>×</button></div>
-      <div class="ctabs" id="ctabs">${fav.length ? `<button class="ctab ${catSel === 'fav' ? 'on' : ''}" data-cat="fav">★ Favoritos</button>` : ''}${cats.filter(ct => prods.some(p => p.cat === ct.id)).map(ct => `<button class="ctab ${ct.id === catSel ? 'on' : ''}" data-cat="${ct.id}">${esc(ct.name)}</button>`).join('')}</div>
-      <div class="plist" id="prods" role="listbox"></div>`}
+      <div class="cwrap"><div class="ctabs" id="ctabs" data-keep="rail">${fav.length ? `<button class="ctab fv ${catSel === 'fav' ? 'on' : ''}" data-cat="fav">★ Frecuentes</button>` : ''}${cats.filter(ct => prods.some(p => p.cat === ct.id)).map(ct => `<button class="ctab ${ct.id === catSel ? 'on' : ''}" data-cat="${ct.id}" style="--cc:${ccol.get(ct.id)}">${esc(ct.name)}</button>`).join('')}</div>
+      <div class="plist" id="prods" data-keep="prods" role="listbox"></div></div>`}
     </section>
     <section class="ticket">
-      <div class="tk-head"><b>${esc(orderLabel(o))}</b><span class="muted">${o.pax ? o.pax + ' pers · ' : ''}abierto ${hhmm(o.creado)} · ${esc(o.mozo || o.por)}</span>
+      <div class="tk-head"><b>${esc(orderLabel(o))}</b><span class="muted">${closed && o.pax ? o.pax + ' pers · ' : ''}abierto ${hhmm(o.creado)} · ${esc(o.mozo || o.por)}</span>
+        ${o.tipo === 'mesa' && !closed ? `<div class="pax" role="group" aria-label="Personas"><span class="pl ${o.pax ? '' : 'ask'}">${o.pax ? 'Personas' : '¿Cuántos son?'}</span>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<button type="button" class="px ${o.pax === n ? 'on' : ''}" data-px="${n}">${n}</button>`).join('')}<button type="button" class="px ${o.pax > 8 ? 'on' : ''}" data-px="more">${o.pax > 8 ? o.pax : '9+'}</button></div>` : ''}
         ${o.cliente && (o.cliente.tel || o.cliente.dir) ? `<span class="muted">${esc(o.cliente.tel || '')} ${o.cliente.dir ? '· ' + esc(o.cliente.dir) : ''}</span>` : ''}
         ${o.cliente?.id && saldoCliente(o.cliente.id) > 0 ? `<span class="pill warn">Debe ${money(saldoCliente(o.cliente.id))}</span>` : ''}
         ${o.pagoPref ? `<span class="pill">Paga con: ${esc(o.pagoPref)}</span>` : ''}${o.nota ? `<span class="nota">» ${esc(o.nota)}</span>` : ''}</div>
-      <div class="items">${o.items.map((it, i) => lineHtml(it, i)).join('') || empty('Sin productos', 'Buscá un producto arriba o tocalo en la lista')}</div>
+      <div class="items" data-keep="items">${o.items.map((it, i) => lineHtml(it, i)).join('') || empty('Sin productos', 'Tocá un producto para sumarlo')}</div>
       <div class="tot">
         ${c.desc || o.envio || o.propina ? `<div class="row"><span>Subtotal</span><span>${money(c.sub)}</span></div>` : ''}
         ${c.desc ? `<div class="row"><span>Descuento ${o.desc.tipo === '%' ? o.desc.v + '%' : ''}</span><span>−${money(c.desc)}</span></div>` : ''}
@@ -439,7 +446,7 @@ VIEWFN.orden = el => {
           <button class="btn" id="desc" ${can('desc') ? '' : 'disabled'}>Descuento</button>
           <button class="btn" id="mas" aria-haspopup="menu" aria-expanded="false">Más ▾</button>
           <div class="mas-pop" id="masp" role="menu" hidden>
-            ${o.tipo === 'mesa' ? '<button class="btn ghost" id="mover" role="menuitem">Mover / juntar mesa</button>' : '<button class="btn ghost" id="cli" role="menuitem">Cliente y envío</button>'}
+            ${o.tipo === 'mesa' ? `<button class="btn ghost" id="mover" role="menuitem">Mover / juntar mesa</button><button class="btn ghost" id="nom" role="menuitem">Nombre de la mesa${o.cliente?.nombre ? ' ✓' : ''}</button>` : '<button class="btn ghost" id="cli" role="menuitem">Cliente y envío</button>'}
             <button class="btn ghost" id="nota" role="menuitem">Nota del pedido${o.nota ? ' ✓' : ''}</button>
             <button class="btn ghost danger-t" id="anular" role="menuitem">${o.items.length ? 'Anular pedido' : 'Borrar pedido'}</button>
           </div>
@@ -449,8 +456,16 @@ VIEWFN.orden = el => {
     <button class="mob-toggle" id="mobt">${mobTab === 'carta' ? `Ver pedido · ${sum(o.items, i => i.q)} · ${money(c.total)}` : '← Volver a la carta'}</button>
   </div>`;
 
-  { const sc = $('.items', el); if (sc) sc.scrollTop = keepScroll; }
-  $('#back').onclick = () => go(o.tipo === 'mesa' ? 'salon' : 'pedidos');
+  $('#back').onclick = () => {
+    const cur = DB.get('orders', o.id);
+    // mesa abierta de un toque y sin nada cargado: se descarta sola (si venía de una reserva, la reserva vuelve a estar confirmada)
+    if (cur && cur.estado === 'abierta' && cur.tipo === 'mesa' && !cur.items.length && !(cur.pagos || []).length && !cur.nota && !(cur.cliente && !cur.resId)) {
+      DB.del('orders', cur.id);
+      const r = cur.resId && DB.get('reservas', cur.resId);
+      if (r && r.estado === 'sentada') DB.put('reservas', { ...r, estado: 'confirmada' });
+    }
+    go(o.tipo === 'mesa' ? 'salon' : 'pedidos');
+  };
   $('#mobt').onclick = () => { mobTab = mobTab === 'carta' ? 'ticket' : 'carta'; mobAuto = false; render(); };
   const save = patch => DB.put('orders', { ...DB.get('orders', o.id), ...patch });
 
@@ -461,7 +476,7 @@ VIEWFN.orden = el => {
   }
   const grid = $('#prods'), q = $('#q'), qx = $('#qx');
   let list = [], hi = -1;
-  const rowHtml = (p, i, srch) => { const pr = promoFor(p), out = sinStock(p); return `<button type="button" class="prod ${out ? 'out' : ''} ${i === hi ? 'hi' : ''}" data-p="${p.id}" role="option">${p.img ? `<img src="${esc(p.img)}" alt="" loading="lazy">` : ''}<span class="pn"><b>${esc(p.name)}</b>${srch && cname.get(p.cat) ? `<small>${esc(cname.get(p.cat))}</small>` : ''}</span><span class="pp">${out ? '<em>sin stock</em>' : ''}${pr ? `<i class="promo">−${pr.pct}%</i>` : ''}${money(p.price)}</span></button>`; };
+  const rowHtml = (p, i, srch) => { const pr = promoFor(p), out = sinStock(p), n = pendQ.get(p.id) || 0; return `<button type="button" class="prod ${out ? 'out' : ''} ${i === hi ? 'hi' : ''} ${n ? 'in' : ''}" data-p="${p.id}" role="option" style="--cc:${ccol.get(p.cat) || 'var(--acc)'}">${n ? `<i class="qn">${n}</i>` : ''}<span class="pn"><b>${esc(p.name)}</b>${srch && cname.get(p.cat) ? `<small>${esc(cname.get(p.cat))}</small>` : ''}</span><span class="pp">${out ? '<em>sin stock</em>' : ''}${pr ? `<i class="promo">−${pr.pct}%</i>` : ''}${money(p.price)}</span>${p.img ? `<img src="${esc(p.img)}" alt="" loading="lazy">` : ''}</button>`; };
   const drawProds = () => {
     const t = q.value.trim(), srch = !!sk(t);
     list = srch ? search(t) : catSel === 'fav' ? fav : prods.filter(p => p.cat === catSel);
@@ -483,7 +498,7 @@ VIEWFN.orden = el => {
     else if (e.key === 'Escape' && q.value) { e.preventDefault(); q.value = ''; ordQ = ''; hi = -1; drawProds(); }
   };
   qx.onclick = () => { q.value = ''; ordQ = ''; hi = -1; drawProds(); q.focus(); };
-  $$('[data-cat]', el).forEach(b => b.onclick = () => { catSel = b.dataset.cat; q.value = ''; ordQ = ''; hi = -1; $$('[data-cat]', el).forEach(x => x.classList.toggle('on', x === b)); drawProds(); });
+  $$('[data-cat]', el).forEach(b => b.onclick = () => { catSel = b.dataset.cat; q.value = ''; ordQ = ''; hi = -1; $$('[data-cat]', el).forEach(x => x.classList.toggle('on', x === b)); drawProds(); grid.scrollTop = 0; });
   drawProds();
   if (!document.querySelector('.modal-bg') && (hadFocus || matchMedia('(pointer:fine)').matches)) { q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch { } }
 
@@ -602,6 +617,11 @@ VIEWFN.orden = el => {
     });
     bindClienteLookup($('.modal'));
   });
+  $$('[data-px]', el).forEach(b => b.onclick = () => {
+    if (b.dataset.px === 'more') return ask('Personas en la mesa', [{ name: 'pax', label: 'Cantidad', type: 'number', inputmode: 'numeric', value: o.pax > 8 ? o.pax : 9 }], v => save({ pax: Math.max(0, +v.pax || 0) }), 'Listo');
+    save({ pax: +b.dataset.px });
+  });
+  $('#nom') && ($('#nom').onclick = () => ask('Nombre de la mesa', [{ name: 'nombre', label: 'Nombre (opcional)', value: o.cliente?.nombre || '' }], v => save({ cliente: v.nombre ? { ...(o.cliente || {}), nombre: v.nombre } : null }), 'Guardar'));
   $('#mover') && ($('#mover').onclick = () => ask('Mover a otra mesa', [{ name: 'mesa', label: 'Mesa destino' }], v => {
     const m = v.mesa.trim().toUpperCase(); if (!m) return false;
     const busy = DB.list('orders').find(x => x.estado === 'abierta' && x.tipo === 'mesa' && x.mesa === m && x.id !== o.id);
@@ -629,17 +649,19 @@ VIEWFN.orden = el => {
 function sendKitchen(o) {
   const nuevos = o.items.filter(i => !i.sent);
   if (!nuevos.length) return;
-  const est = settings().estaciones;
+  const est = settings().estaciones, kds = kdsOn();
+  const prevR = o.rondas ?? (o.items.some(i => i.sent) ? 1 : 0), ronda = prevR + 1; // "Comanda 2" = adicional
   const byStation = {};
   nuevos.forEach(i => { const p = DB.get('prods', i.pid); const st = i.station || p?.station || est[0]; if (st === 'Ninguna' || p?.kitchen === false) return; (byStation[st] = byStation[st] || []).push(i); });
   Object.entries(byStation).forEach(([station, items]) => {
-    const k = DB.put('kds', { orderId: o.id, label: orderLabel(o), canal: o.canal, tipo: o.tipo, station, por: ME?.name || 'Online', nota: o.nota || '', t: Date.now(), estado: 'pendiente', items: items.map(i => ({ n: i.n, q: i.q, mods: i.mods, nota: i.nota })) });
-    if (local.get('printComandas') !== false) queuePrint(comandaHTML(k), 'comanda');
+    const d = { orderId: o.id, label: orderLabel(o), canal: o.canal, tipo: o.tipo, mesa: o.mesa || '', num: o.num, cli: o.cliente?.nombre || '', pax: o.pax || 0, ronda, adic: ronda > 1, station, por: ME?.name || 'Online', nota: o.nota || '', t: Date.now(), estado: 'pendiente', items: items.map(i => ({ n: i.n, q: i.q, mods: i.mods, nota: i.nota })) };
+    const k = kds ? DB.put('kds', d) : d; // con el monitor apagado no se guarda nada en cocina: solo se imprime
+    if (local.get('printComandas') !== false || !kds) queuePrint(comandaHTML(k), 'comanda'); // sin monitor de cocina, imprimir es la única forma de avisarle a la cocina
   });
   nuevos.forEach(i => i.sent = true);
   ordOpen = null;
   const cur = DB.get('orders', o.id) || o;
-  DB.put('orders', { ...cur, items: o.items, etapa: o.tipo !== 'mesa' && (o.etapa || 'nuevo') === 'nuevo' ? 'cocina' : o.etapa });
+  DB.put('orders', { ...cur, items: o.items, rondas: Object.keys(byStation).length ? ronda : prevR, etapa: o.tipo !== 'mesa' && (o.etapa || 'nuevo') === 'nuevo' ? 'cocina' : o.etapa });
   if (!Object.keys(byStation).length) toast('Marcado como enviado');
 }
 

@@ -142,6 +142,9 @@ let ME = null;
 const roleDef = r => { const b = ROLES[r]; if (!b) return null; const o = r !== 'dueno' && (settings().roles || {})[r]; return o ? { ...b, ...o, name: b.name } : b; };
 const can = k => !!(ME && roleDef(ME.role) && roleDef(ME.role)[k]);
 const settings = () => ({ ...DEFAULT_SETTINGS, ...(DB.get('settings', 'main') || {}) });
+// Monitor de cocina (KDS): apagado salvo que se active en Ajustes → Venta. Apagado, las comandas solo se imprimen.
+const kdsOn = () => settings().kds === true;
+const viewsOf = r => ((roleDef(r) || {}).views || []).filter(v => v !== 'cocina' || kdsOn());
 const DEFAULT_SETTINGS = {
   local: 'Mi restaurante', dir: '', tel: '', pie: '¡Gracias por tu visita!', color: '#e4572e',
   zonas: [{ name: 'Salón', mesas: 10 }], estaciones: ['Cocina', 'Barra'],
@@ -149,7 +152,7 @@ const DEFAULT_SETTINGS = {
   canales: ['Mostrador', 'Teléfono/WhatsApp', 'PedidosYa', 'Rappi'], repartidores: [],
   envios: [{ zona: 'Cerca (hasta 10 cuadras)', precio: 1500 }, { zona: 'Lejos', precio: 2500 }],
   catGastos: ['Servicios', 'Alquiler', 'Sueldos', 'Limpieza', 'Mantenimiento', 'Impuestos', 'Publicidad', 'Otros'],
-  propinas: [10, 15], arqueoCiego: false, promos: [], fiscal: {},
+  propinas: [10, 15], arqueoCiego: false, kds: false, promos: [], fiscal: {},
   tienda: { activa: true, retiro: true, delivery: true, mesa: true, minimo: 0, mensaje: '' }
 };
 
@@ -219,18 +222,42 @@ const telKey = t => String(t || '').replace(/\D/g, '').slice(-8);
 const saldoCliente = id => sum(DB.list('ctamov').filter(m => m.cli === id), m => m.monto);
 
 /* ───────── impresión (80 mm) ───────── */
+/* CSS de impresión. Solo negro y blanco (la térmica no imprime grises) y print-color-adjust:exact para que los bloques negros salgan siempre. */
+const PRINT_CSS = `
+    @page{size:80mm auto;margin:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}
+    body{width:72mm;margin:0 auto;padding:4mm 0;font:13px/1.35 'Courier New',monospace;color:#000}
+    h1{font-size:20px;margin:0 0 4px;text-align:center}h2{font-size:17px;margin:6px 0}.c{text-align:center}
+    .row{display:flex;justify-content:space-between;gap:6px}.big{font-size:18px;font-weight:bold}.m{padding-left:12px;font-size:12px}
+    hr{border:0;border-top:1px dashed #000;margin:6px 0}.n{font-weight:bold;font-size:16px}
+    /* comanda */
+    .k{font-family:Helvetica,Arial,sans-serif;color:#000;line-height:1.1}
+    .k-top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #000;padding-bottom:5px}
+    .k-st{font-size:16px;font-weight:900;letter-spacing:.3em}.k-hr{font-size:32px;font-weight:900;letter-spacing:-.02em;line-height:.9}
+    .k-id{background:#000;color:#fff;margin-top:8px;padding:7px 10px 8px}
+    .k-id small{display:block;font-size:13px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+    .k-id b{display:block;font-size:42px;line-height:1;font-weight:900;text-transform:uppercase;letter-spacing:-.01em;margin:3px 0 4px;word-break:break-word}
+    .k-id b.s{font-size:30px}.k-id small.sb{font-size:14px;letter-spacing:.02em;text-transform:none;font-weight:700}
+    .k-adic{display:flex;align-items:center;gap:8px;margin-top:8px}
+    .k-adic b{border:3px solid #000;padding:2px 8px 1px;font-size:19px;font-weight:900;letter-spacing:.12em}.k-adic span{font-size:15px;font-weight:800}
+    .k-its{margin-top:6px}
+    .k-it{display:flex;gap:10px;align-items:flex-start;padding:9px 0 9px;border-bottom:2px dotted #000;page-break-inside:avoid}
+    .k-q{flex:none;min-width:36px;text-align:center;font-size:32px;line-height:1;font-weight:900;padding:3px 2px 2px}
+    .k-q.m{background:#000;color:#fff;padding:3px 7px 2px}
+    .k-b{flex:1;min-width:0}.k-n{font-size:21px;line-height:1.08;font-weight:900;text-transform:uppercase}
+    .k-m{font-size:16px;line-height:1.2;font-weight:800;margin-top:4px}
+    .k-note{margin-top:6px;border:3px solid #000;padding:3px 6px 2px;font-size:16px;line-height:1.15;font-weight:900;text-transform:uppercase}
+    .k-gnota{margin-top:9px;border:3px solid #000;padding:5px 8px 4px;font-size:17px;line-height:1.15;font-weight:900}
+    .k-gnota small{display:block;font-size:11px;letter-spacing:.14em;font-weight:900;margin-bottom:2px}
+    .k-ft{display:flex;justify-content:space-between;margin-top:9px;border-top:3px solid #000;padding-top:5px;font-size:13px;font-weight:900;letter-spacing:.08em;text-transform:uppercase}
+    .k-cut{height:12mm}`;
+const printDoc = body => `<!doctype html><html><head><meta charset="utf-8"><style>${PRINT_CSS}</style></head><body>${body}</body></html>`;
 function printHTML(body) {
   const f = document.createElement('iframe');
   f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
   document.body.appendChild(f);
   const d = f.contentDocument;
   d.open();
-  d.write(`<!doctype html><html><head><meta charset="utf-8"><style>
-    @page{size:80mm auto;margin:0}body{width:72mm;margin:0 auto;padding:4mm 0;font:13px/1.35 'Courier New',monospace;color:#000}
-    h1{font-size:20px;margin:0 0 4px;text-align:center}h2{font-size:17px;margin:6px 0}.c{text-align:center}
-    .row{display:flex;justify-content:space-between;gap:6px}.big{font-size:18px;font-weight:bold}.m{padding-left:12px;font-size:12px}
-    hr{border:0;border-top:1px dashed #000;margin:6px 0}.n{font-weight:bold;font-size:16px}
-  </style></head><body>${body}</body></html>`);
+  d.write(printDoc(body));
   d.close();
   setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 2000); }, 250);
 }
@@ -250,9 +277,19 @@ function ticketHTML(o, titulo) {
     <hr><div class="c">${esc(s.pie)}</div><div class="c">No válido como factura</div>`;
 }
 function comandaHTML(k) {
-  return `<h2 class="c">${esc((k.station || 'Cocina').toUpperCase())}</h2><div class="row n"><span>${esc(k.label)}</span><span>${hhmm(k.t)}</span></div><div>${esc(k.por || '')}</div><hr>
-    ${k.items.map(it => `<div class="n">${it.q} x ${esc(it.n)}</div>${modLines(it.mods).map(l => `<div class="m">+ ${esc(modQ(l))}</div>`).join('')}${it.nota ? `<div class="m">» ${esc(it.nota)}</div>` : ''}`).join('')}
-    ${k.nota ? `<hr><div>${esc(k.nota)}</div>` : ''}<hr>`;
+  const mesa = k.tipo === 'mesa';
+  const big = mesa ? 'Mesa ' + (k.mesa || String(k.label || '').replace(/^Mesa\s*/i, '')) : (k.num != null ? '#' + k.num : k.label || 'Pedido');
+  const top = k.canal || (mesa ? 'Salón' : 'Pedido');
+  const cli = String(k.cli || '').trim().slice(0, 22);
+  const quien = mesa ? (k.pax ? k.pax + (k.pax === 1 ? ' persona' : ' personas') : '') : (k.tipo === 'delivery' ? 'Delivery' : 'Mostrador');
+  const sub = [quien, cli, k.por].filter(Boolean).join(' · ');
+  const n = sum(k.items, i => i.q), ronda = k.ronda || 1, adic = k.adic || ronda > 1;
+  return `<div class="k"><div class="k-top"><span class="k-st">${esc((k.station || 'Cocina').toUpperCase())}</span><span class="k-hr">${hhmm(k.t)}</span></div>
+    <div class="k-id"><small>${esc(top)}</small><b class="${big.length > 9 ? 's' : ''}">${esc(big)}</b>${sub ? `<small class="sb">${esc(sub)}</small>` : ''}</div>
+    ${adic ? `<div class="k-adic"><b>ADICIONAL</b><span>Comanda ${ronda}</span></div>` : ''}
+    <div class="k-its">${k.items.map(it => `<div class="k-it"><div class="k-q ${it.q > 1 ? 'm' : ''}">${it.q}</div><div class="k-b"><div class="k-n">${esc(it.n)}</div>${modLines(it.mods).filter(l => l.g !== 'promo').map(l => `<div class="k-m">+ ${esc(modQ(l))}</div>`).join('')}${it.nota ? `<div class="k-note">${esc(it.nota)}</div>` : ''}</div></div>`).join('')}</div>
+    ${k.nota ? `<div class="k-gnota"><small>NOTA DEL PEDIDO</small>${esc(k.nota)}</div>` : ''}
+    <div class="k-ft"><span>${n} ${n === 1 ? 'ítem' : 'ítems'}</span><span>Comanda ${ronda}</span></div><div class="k-cut"></div></div>`;
 }
 // Cola de impresión: cualquier pantalla manda; la marcada como "impresora" imprime.
 function queuePrint(html, tipo) {
@@ -341,7 +378,7 @@ addEventListener('hashchange', () => render());
 BUS.on('*', c => {
   if (c === 'prints' || c === 'public') return;
   if (c === 'settings') applyTheme();
-  clearTimeout(rerenderT); rerenderT = setTimeout(() => render(true), 80);
+  clearTimeout(rerenderT); rerenderT = setTimeout(() => render(true), route.v === 'orden' ? 0 : 80);
 });
 setInterval(() => { if (['salon', 'pedidos', 'cocina'].includes(route.v)) render(true); }, 30000);
 const VIEWFN = {};
@@ -349,7 +386,7 @@ function render(soft) {
   if (!window.__started) return;
   parse();
   if (!ME) { if (soft && $('.login .keys')) return; return viewLogin(); }
-  const allowed = roleDef(ME.role).views;
+  const allowed = viewsOf(ME.role);
   if (route.v === 'orden' && route.id) return shell(VIEWFN.orden, soft);
   if (!allowed.includes(route.v)) return go(allowed[0]);
   shell(VIEWFN[route.v], soft);
@@ -363,12 +400,14 @@ function shell(view, soft) {
   if (soft && $('.modal-bg')) return;
   closeMenu();
   const y = soft ? ($('.main') || {}).scrollTop : 0;
+  // las listas con data-keep (grilla de productos, ticket) conservan su scroll cuando la pantalla se rearma sola
+  const keep = soft ? $$('[data-keep]').map(e => [e.getAttribute('data-keep'), e.scrollTop]) : [];
   const s = settings();
-  const kdsN = DB.list('kds').filter(k => k.estado === 'pendiente').length;
+  const kdsN = kdsOn() ? DB.list('kds').filter(k => k.estado === 'pendiente').length : 0;
   const inN = DB.list('inbox').filter(i => i.estado === 'nuevo').length;
   const res = DB.list('reservas').filter(r => r.fecha === dayKey(Date.now()) && ['pendiente', 'confirmada'].includes(r.estado)).length;
   const badge = { cocina: kdsN, pedidos: inN, reservas: res };
-  const allowed = roleDef(ME.role).views, cur = route.v === 'orden' ? 'salon' : route.v;
+  const allowed = viewsOf(ME.role), cur = route.v === 'orden' ? 'salon' : route.v;
   const order = NAV_ORDER.filter(v => allowed.includes(v)).concat(allowed.filter(v => !NAV_ORDER.includes(v)));
   const tab = v => `<a href="#${v}" class="${cur === v ? 'on' : ''}" title="${esc(VIEWS[v][0])}">${icon(VIEWS[v][1], 22)}<span>${esc(v === 'compras' ? 'Compras' : VIEWS[v][0])}</span>${badge[v] ? `<b class="badge ${v === 'pedidos' ? 'hot' : ''}">${badge[v]}</b>` : ''}</a>`;
   const caja = openCash();
@@ -382,6 +421,7 @@ function shell(view, soft) {
   if (sg && first && first.hasAttribute('data-tab') && !sg.classList.contains('sm') && !sg.classList.contains('in')) { sg.classList.add('subbar'); $('.main').prepend(sg); }
   $$('.tbl').forEach(t => { const f = t.rows[0]; if (f && f.cells[0] && f.cells[0].tagName === 'TH' && f.parentElement.tagName !== 'THEAD') { const th = document.createElement('thead'); th.appendChild(f); t.insertBefore(th, t.firstChild); } });
   if (y) $('.main').scrollTop = y;
+  keep.forEach(([k, v]) => { const e = $(`[data-keep="${k}"]`); if (v && e) e.scrollTop = v; });
 }
 setInterval(() => { const c = $('#clk'); if (c) c.textContent = hhmm(Date.now()); }, 20000);
 
@@ -415,7 +455,7 @@ function viewLogin() {
       else { DB.put('fichajes', { user: sel.id, name: sel.name, in: Date.now() }); toast(`${sel.name}: entrada ${hhmm(Date.now())}`); }
       pin = ''; setTimeout(viewLogin, 600); return;
     }
-    ME = sel; sessionStorage.setItem('morfi_me', sel.id); go(roleDef(sel.role).views[0] || 'salon'); render();
+    ME = sel; sessionStorage.setItem('morfi_me', sel.id); go(viewsOf(sel.role)[0] || 'salon'); render();
   };
   $$('[data-k]').forEach(b => b.onclick = () => {
     const k = b.dataset.k;
@@ -460,7 +500,7 @@ BUS.on('inbox', () => {
 });
 BUS.on('kds', () => {
   const ids = DB.list('kds').filter(i => i.estado === 'pendiente').map(i => i.id);
-  if (seenKds && ids.some(id => !seenKds.includes(id)) && route.v === 'cocina') beep();
+  if (seenKds && ids.some(id => !seenKds.includes(id)) && route.v === 'cocina' && kdsOn()) beep();
   seenKds = ids;
 });
 

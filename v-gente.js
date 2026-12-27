@@ -283,8 +283,9 @@ VIEWFN.ajustes = el => {
       <label>Descuentos predefinidos (uno por línea: Nombre; % o $; valor) — aparecen al tocar Descuento en un pedido<textarea name="descuentos" rows="3" placeholder="Empleados; %; 30&#10;Cortesía; %; 100&#10;Vale de $5.000; $; 5000">${(s.descuentos || []).map(d => [d.nombre, d.tipo, d.v].join('; ')).join('\n')}</textarea></label>
       <label>Promociones automáticas (una por línea: Nombre; días; horario; categoría o todas; %)<textarea name="promos" rows="3" placeholder="Happy hour; lun,mar,mie,jue; 18:00-20:00; Cervezas y tragos; 30">${(s.promos || []).map(p => [p.nombre, (p.dias || []).join(','), p.desde ? p.desde + '-' + p.hasta : '', p.cat || 'todas', p.pct].join('; ')).join('\n')}</textarea></label>
       <label class="ck"><input type="checkbox" name="arqueoCiego" ${s.arqueoCiego ? 'checked' : ''}> Arqueo ciego (el cajero no ve el efectivo esperado)</label>
+      <label class="ck"><input type="checkbox" name="kds" ${s.kds ? 'checked' : ''}> Monitor de cocina (KDS): una pantalla en la cocina que muestra las comandas. Apagado, las comandas solo se imprimen.</label>
       <div class="btns"><button class="btn pri">Guardar</button></div></form>`;
-    saveForm($('#f'), f => ({ medios: lines(f, 'medios'), canales: lines(f, 'canales'), repartidores: lines(f, 'repartidores'), catGastos: lines(f, 'catGastos'), arqueoCiego: !!f.get('arqueoCiego'),
+    saveForm($('#f'), f => ({ medios: lines(f, 'medios'), canales: lines(f, 'canales'), repartidores: lines(f, 'repartidores'), catGastos: lines(f, 'catGastos'), arqueoCiego: !!f.get('arqueoCiego'), kds: !!f.get('kds'),
       descuentos: lines(f, 'descuentos').map(l => { const [nombre, tipo, v] = l.split(';').map(x => (x || '').trim()); return { nombre: nombre || 'Descuento', tipo: tipo === '$' ? '$' : '%', v: +String(v).replace(',', '.') || 0 }; }).filter(d => d.v > 0),
       propinas: f.get('propinas').split(',').map(x => +x.trim()).filter(Boolean),
       promos: lines(f, 'promos').map(l => { const [nombre, dias, hor, cat, pct] = l.split(';').map(x => (x || '').trim()); const [desde, hasta] = (hor || '').split('-').map(x => x.trim()); return { nombre: nombre || 'Promo', dias: (dias || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(',').map(x => x.trim().slice(0, 3)).filter(Boolean), desde: desde || '', hasta: hasta || '', cat: cat || 'todas', pct: +pct || 0 }; }).filter(p => p.pct),
@@ -326,7 +327,7 @@ VIEWFN.ajustes = el => {
     C.innerHTML = `<div class="card">
       <label class="ck big"><input type="checkbox" id="printer" ${local.get('printer') ? 'checked' : ''}> Este dispositivo tiene la impresora (imprime comandas y tickets de todos)</label>
       <label class="ck big"><input type="checkbox" id="auto" ${local.get('autoTicket') !== false ? 'checked' : ''}> Imprimir ticket al cobrar</label>
-      <label class="ck big"><input type="checkbox" id="pc" ${local.get('printComandas') !== false ? 'checked' : ''}> Imprimir comandas (si usan la pantalla de cocina se puede apagar)</label>
+      <label class="ck big"><input type="checkbox" id="pc" ${local.get('printComandas') !== false ? 'checked' : ''}> Imprimir comandas (solo se puede apagar si está prendido el monitor de cocina)</label>
       <div class="quick"><button class="btn" id="test">Imprimir prueba</button></div></div>
       <details class="card"><summary><b>Cómo conectar la impresora (una sola vez, en la PC de la caja)</b></summary>
         <ol class="muted" style="margin:10px 0 0 18px;display:flex;flex-direction:column;gap:6px">
