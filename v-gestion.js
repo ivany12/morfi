@@ -12,6 +12,13 @@ function cashSummary(c) {
   const efectivo = (c.inicial || 0) + (por['Efectivo'] || 0) + ing - egr;
   return { os, por, total, mv, ing, egr, efectivo, propinas, cerradas: os.filter(o => o.estado === 'cerrada').length };
 }
+function abrirCaja(then, title) {
+  const prev = DB.list('cash').filter(x => x.cerrada).sort((a, b) => b.cerrada - a.cerrada)[0];
+  ask(title || 'Abrir caja', [{ name: 'inicial', label: 'Efectivo inicial (cambio)', type: 'number', inputmode: 'numeric', value: prev?.dejado ?? '' }], v => {
+    DB.put('cash', { abierta: Date.now(), inicial: +v.inicial || 0, por: ME.name });
+    if (then) setTimeout(then, 60);
+  }, 'Abrir');
+}
 VIEWFN.caja = el => {
   const c = openCash();
   const s = settings();
@@ -19,7 +26,7 @@ VIEWFN.caja = el => {
   if (!c) {
     el.innerHTML = `<div class="page narrow"><div class="hero-card"><h2>Caja cerrada</h2><p class="muted">Abrí la caja para empezar a cobrar.</p><button class="btn pri big" id="abrir">Abrir caja</button></div>
       ${prev.length ? `<h3>Cierres anteriores</h3><div class="tbl-wrap"><table class="tbl"><tr><th>Apertura</th><th>Abrió / cerró</th><th class="r">Ventas</th><th class="r">Diferencia</th></tr>${prev.map(p => `<tr data-c="${p.id}"><td>${fecha(p.abierta)} ${hhmm(p.abierta)}–${hhmm(p.cerrada)}</td><td>${esc(p.por)} / ${esc(p.cerro)}</td><td class="r">${money(p.resumen?.total)}</td><td class="r ${p.dif < 0 ? 'bad' : p.dif > 0 ? 'ok' : ''}">${money(p.dif)}</td></tr>`).join('')}</table></div>` : ''}</div>`;
-    $('#abrir').onclick = () => ask('Abrir caja', [{ name: 'inicial', label: 'Efectivo inicial (cambio)', type: 'number', inputmode: 'numeric', value: prev[0]?.dejado ?? '' }], v => { DB.put('cash', { abierta: Date.now(), inicial: +v.inicial || 0, por: ME.name }); }, 'Abrir');
+    $('#abrir').onclick = () => abrirCaja();
     $$('[data-c]', el).forEach(r => r.onclick = () => verCierre(DB.get('cash', r.dataset.c)));
     return;
   }
@@ -28,7 +35,7 @@ VIEWFN.caja = el => {
   el.innerHTML = `<div class="page"><div class="bar"><div><h2>Caja</h2><p class="muted">Abierta ${hhmm(c.abierta)} por ${esc(c.por)}</p></div>
     <div class="quick"><button class="btn" id="ing">+ Ingreso</button><button class="btn" id="egr">− Retiro / gasto</button><button class="btn danger" id="cerrar">Cerrar caja</button></div></div>
     <div class="kpis"><div class="kpi"><small>Cobrado</small><b>${money(r.total)}</b></div><div class="kpi"><small>Ventas cerradas</small><b>${r.cerradas}</b></div>
-    <div class="kpi"><small>Efectivo en caja</small><b>${s.arqueoCiego && !can('anular') ? '•••' : money(r.efectivo)}</b></div><div class="kpi"><small>Cuentas abiertas</small><b>${abiertas.length}</b><span class="muted">${money(sum(abiertas, o => orderCalc(o).resta))}</span></div></div>
+    <div class="kpi"><small>Efectivo en caja</small><b>${s.arqueoCiego && !can('anular') ? '•••' : money(r.efectivo)}</b></div><a class="kpi" href="#salon" title="Ver las cuentas abiertas"><small>Cuentas abiertas</small><b>${abiertas.length}</b><span class="muted">${money(sum(abiertas, o => orderCalc(o).resta))}</span></a></div>
     <div class="two"><div class="card"><h3>Por medio de pago</h3>${bars(Object.entries(r.por).sort((a, b) => b[1] - a[1]), r.total)}${r.propinas ? `<p class="muted">Propinas cobradas: ${money(r.propinas)}</p>` : ''}</div>
     <div class="card"><h3>Movimientos de efectivo</h3><table class="tbl plain"><tr><td>Inicial</td><td></td><td class="r">${money(c.inicial)}</td></tr>${r.mv.map(m => `<tr><td>${hhmm(m.t)} ${esc(m.concepto)}</td><td class="muted">${esc(m.por)}</td><td class="r ${m.tipo === 'egreso' ? 'bad' : 'ok'}">${m.tipo === 'egreso' ? '−' : '+'}${money(m.monto)}</td></tr>`).join('')}</table></div></div></div>`;
   const mov = tipo => ask(tipo === 'ingreso' ? 'Ingreso de efectivo' : 'Retiro o gasto en efectivo', [
@@ -44,8 +51,10 @@ VIEWFN.caja = el => {
   $('#egr').onclick = () => mov('egreso');
   $('#cerrar').onclick = () => {
     if (abiertas.length) toast(`Ojo: hay ${abiertas.length} cuentas abiertas`, 1);
+    const ciego = s.arqueoCiego && !can('anular');
     ask('Cerrar caja', [
       { name: 'contado', label: s.arqueoCiego ? 'Efectivo contado' : `Efectivo contado (esperado ${money(r.efectivo)})`, type: 'number', inputmode: 'numeric' },
+      ...(ciego ? [] : [{ type: 'html', html: '<p class="cdif" id="cdif"></p>' }]),
       { name: 'dejado', label: 'Efectivo que queda como cambio', type: 'number', inputmode: 'numeric', value: c.inicial || 0 },
       { name: 'nota', label: 'Nota', value: '' }
     ], v => {
@@ -55,6 +64,13 @@ VIEWFN.caja = el => {
       queuePrint(cierreHTML(fin), 'cierre');
       toast(`Caja cerrada · diferencia ${money(fin.dif)}`, fin.dif < 0);
     }, 'Cerrar caja');
+    const m = [...document.querySelectorAll('.modal')].pop(), ct = m && $('[name=contado]', m), dd = m && $('#cdif', m);
+    if (ct && dd) ct.addEventListener('input', () => {
+      if (ct.value === '') { dd.textContent = ''; dd.className = 'cdif'; return; }
+      const d = (+ct.value || 0) - r.efectivo;
+      dd.className = 'cdif ' + (d === 0 ? 'ok' : d < 0 ? 'bad' : 'warn');
+      dd.textContent = d === 0 ? '✓ Coincide con lo esperado' : (d < 0 ? 'Faltan ' : 'Sobran ') + money(Math.abs(d));
+    });
   };
 };
 function cierreHTML(c) {

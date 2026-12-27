@@ -215,47 +215,73 @@ function upsertCliente(v) {
   c = DB.put('clientes', { ...(c || { alta: Date.now() }), nombre: v.nombre || c?.nombre || '', tel: c && telKey(c.tel) === telKey(v.tel) ? c.tel : (v.tel || '').trim(), dir: v.dir || c?.dir || '' });
   return { id: c.id, nombre: c.nombre, tel: c.tel, dir: c.dir };
 }
+/* un solo "Nuevo pedido": se elige el canal adentro y los datos cambian según el canal */
+function nuevoPedido() {
+  const s = settings();
+  const canales = s.canales.length ? s.canales : ['Mostrador'];
+  let canal = local.get('lastCanal');
+  if (!canales.includes(canal)) canal = canales[0];
+  const kind = c => /pedidosya|rappi|uber|didi/i.test(c) ? 'app' : c === 'Mostrador' ? 'mostr' : 'tel';
+  const body = c => {
+    const k = kind(c);
+    const fs = k === 'app' ? [{ name: 'ref', label: 'N° de pedido en la app', inputmode: 'numeric' }, { name: 'nombre', label: 'Nombre del cliente' }]
+      : k === 'mostr' ? [{ name: 'nombre', label: 'Nombre (para llamarlo)' }] : clienteFields();
+    if (k === 'tel' && s.envios.length) fs.push({ name: 'envio', label: 'Envío', type: 'select', options: [['', 'Sin envío / retira']].concat(s.envios.map((e, i) => [i, `${e.zona} · ${money(e.precio)}`])) });
+    return fs.map(f => f.type === 'html' ? f.html : `<label>${esc(f.label)}${field(f)}</label>`).join('');
+  };
+  modal(`<h3>Nuevo pedido</h3><form class="form"><div class="seg canal" id="cn">${canales.map(c => `<button type="button" class="${c === canal ? 'on' : ''}" data-cn="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+    <div id="cf" class="form">${body(canal)}</div>
+    <div class="btns"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri">Cargar productos</button></div></form>`, (m, close) => {
+    const f = $('form', m), focus1 = () => { const i = $('#cf input:not([type=hidden]),#cf select', m); i && setTimeout(() => i.focus(), 30); };
+    bindClienteLookup(m); focus1();
+    $$('[data-cn]', m).forEach(b => b.onclick = () => {
+      canal = b.dataset.cn; local.set('lastCanal', canal);
+      $$('[data-cn]', m).forEach(x => x.classList.toggle('on', x === b));
+      $('#cf', m).innerHTML = body(canal); bindClienteLookup(m); focus1();
+    });
+    f.onsubmit = e => {
+      e.preventDefault();
+      const v = Object.fromEntries(new FormData(f)), k = kind(canal);
+      const cli = k === 'tel' ? upsertCliente(v) : (v.nombre ? { nombre: v.nombre } : null);
+      const env = v.envio !== undefined && v.envio !== '' ? s.envios[+v.envio] : null;
+      const n = newOrder({ tipo: k === 'app' || v.dir ? 'delivery' : 'mostrador', canal, etapa: 'nuevo', cliente: cli, ref: v.ref || '', envio: env ? env.precio : 0, zona: env ? env.zona : '' });
+      close(); go('orden', n.id);
+    };
+  });
+}
 VIEWFN.pedidos = el => {
   const s = settings();
   const hoy = dayKey(Date.now());
   const os = DB.list('orders').filter(o => o.tipo !== 'mesa' && o.estado !== 'anulada' && (o.estado === 'abierta' || (o.etapa !== 'entregado' && dayKey(o.creado) === hoy))).sort((a, b) => a.creado - b.creado);
   const inbox = DB.list('inbox').filter(i => i.estado === 'nuevo').sort((a, b) => a.t - b.t);
-  el.innerHTML = `<div class="page"><div class="bar"><div><h2>Pedidos</h2><p class="muted">${os.length} activos</p></div><div class="quick">${s.canales.map(c => `<button class="btn" data-c="${esc(c)}">+ ${esc(c)}</button>`).join('')}</div></div>
+  const hayDel = os.some(o => o.cliente?.dir || o.etapa === 'camino');
+  const cols = Object.keys(FLOWN).filter(st => st !== 'camino' || hayDel);
+  el.innerHTML = `<div class="page"><div class="bar"><div><h2>Pedidos</h2><p class="muted">${os.length} activos</p></div><div class="quick"><button class="btn" id="vr" title="Mostrador al paso: abre el ticket vacío, sin preguntar nada">⚡ Venta rápida</button><button class="btn pri" id="np">+ Nuevo pedido</button></div></div>
     ${inbox.length ? `<section class="inbox"><h3>Pedidos online por aceptar</h3>${inbox.map(i => `<div class="card in">
       <div class="row"><b>${esc(i.cliente?.nombre || '')} · ${i.tipo === 'delivery' ? 'Delivery' : i.tipo === 'mesa' ? 'Mesa ' + esc(i.mesa) : 'Retira'}</b><span class="muted">${hhmm(i.t)} · ${mins(i.t)} min</span></div>
       <div class="muted">${esc(i.cliente?.tel || '')} ${esc(i.cliente?.dir || '')}</div>
       <div>${i.items.map(it => `${it.q}× ${esc(it.n)}${(it.mods || []).length ? ' (' + modLines(it.mods).map(l => esc(modQ(l))).join(', ') + ')' : ''}${it.nota ? ' «' + esc(it.nota) + '»' : ''}`).join('<br>')}</div>
       ${i.nota ? `<div class="nota">» ${esc(i.nota)}</div>` : ''}
       <div class="row"><b>${money(i.total)}</b><span class="muted">${esc(i.pago || '')}</span><div class="quick"><button class="btn ghost sm" data-rej="${i.id}">Rechazar</button><button class="btn pri sm" data-acc="${i.id}">Aceptar</button></div></div></div>`).join('')}</section>` : ''}
-    <div class="cols">${Object.keys(FLOWN).map(st => {
+    ${!os.length && !inbox.length ? empty('No hay pedidos activos', 'Tocá «Venta rápida» para cargar uno al paso, o «Nuevo pedido» para teléfono, apps y delivery') : `<div class="cols" style="--n:${cols.length}">${cols.map(st => {
     const l = os.filter(o => (o.etapa || 'nuevo') === st);
-    return `<section class="col"><h3>${FLOWN[st]} <span>${l.length}</span></h3>${l.map(o => {
+    return `<section class="col ${l.length ? '' : 'vacio'}"><h3>${FLOWN[st]} <span>${l.length}</span></h3>${l.map(o => {
       const c = orderCalc(o);
-      const next = st === 'nuevo' ? 'A preparar →' : st === 'cocina' ? 'Listo →' : st === 'listo' ? (o.cliente?.dir ? 'Despachar →' : 'Entregado') : 'Entregado';
+      const next = !o.items.length ? 'Cargar productos →' : st === 'nuevo' ? 'A preparar →' : st === 'cocina' ? 'Listo →' : st === 'listo' ? (o.cliente?.dir ? 'Despachar →' : 'Entregado') : 'Entregado';
       return `<div class="card ord" data-o="${o.id}"><div class="row"><b>#${o.num} ${esc(o.canal)}</b><span class="t ${mins(o.creado) > 40 ? 'late' : ''}">${mins(o.creado)} min</span></div>
         <div>${esc(o.cliente?.nombre || '')}${o.ref ? ' · app #' + esc(o.ref) : ''}</div>${o.cliente?.dir ? `<div class="muted">${esc(o.cliente.dir)}</div>` : ''}
         ${o.repartidor ? `<div class="muted">Repartidor: ${esc(o.repartidor)}${o.entregaT ? ' · entregó' : ''}</div>` : ''}${o.linkEnviado ? '<div class="muted">link de seguimiento enviado</div>' : ''}
         <div class="row"><span class="muted">${sum(o.items, i => i.q)} ítems · ${money(c.total)}</span>${o.items.length ? (c.resta <= 0 ? '<span class="pill ok">pagado</span>' : '<span class="pill warn">a cobrar</span>') : ''}</div>
-        <div class="act">${o.cliente?.dir && o.cliente?.tel ? `<button class="btn sm" data-trk="${o.id}">${o.track ? 'Reenviar link' : 'Enviar link'}</button>` : ''}<button class="btn sm ${st === 'camino' || next.includes('✓') ? 'pri' : ''}" data-next="${o.id}">${next}</button></div></div>`;
+        <div class="act">${o.cliente?.dir && o.cliente?.tel ? `<button class="btn sm" data-trk="${o.id}">${o.track ? 'Reenviar link' : 'Enviar link'}</button>` : ''}<button class="btn sm pri" data-next="${o.id}">${next}</button></div></div>`;
     }).join('') || '<p class="muted pad">—</p>'}</section>`;
-  }).join('')}</div></div>`;
-  $$('[data-c]', el).forEach(b => b.onclick = () => {
-    const canal = b.dataset.c;
-    const app = /pedidosya|rappi|uber|didi/i.test(canal);
-    const mostr = canal === 'Mostrador';
-    const fs = app ? [{ name: 'ref', label: 'N° de pedido en la app', inputmode: 'numeric' }, { name: 'nombre', label: 'Nombre del cliente' }]
-      : mostr ? [{ name: 'nombre', label: 'Nombre (para llamarlo)' }] : clienteFields();
-    if (!app && !mostr && s.envios.length) fs.push({ name: 'envio', label: 'Envío', type: 'select', options: [['', 'Sin envío / retira']].concat(s.envios.map((e, i) => [i, `${e.zona} · ${money(e.precio)}`])) });
-    ask('Nuevo pedido · ' + canal, fs, v => {
-      const cli = app || mostr ? (v.nombre ? { nombre: v.nombre } : null) : upsertCliente(v);
-      const env = v.envio !== undefined && v.envio !== '' ? s.envios[+v.envio] : null;
-      const n = newOrder({ tipo: app || v.dir ? 'delivery' : 'mostrador', canal, etapa: 'nuevo', cliente: cli, ref: v.ref || '', envio: env ? env.precio : 0, zona: env ? env.zona : '' });
-      go('orden', n.id);
-    }, 'Crear');
-    const m = $('.modal'); m && bindClienteLookup(m);
-  });
+  }).join('')}</div>`}</div>`;
+  $('#np', el).onclick = () => nuevoPedido();
+  $('#vr', el).onclick = () => {
+    const n = newOrder({ tipo: 'mostrador', canal: s.canales.includes('Mostrador') ? 'Mostrador' : (s.canales[0] || 'Mostrador'), etapa: 'nuevo', cliente: null });
+    go('orden', n.id);
+  };
   $$('.ord', el).forEach(c => c.onclick = e => { if (!e.target.closest('[data-next],[data-trk]')) go('orden', c.dataset.o); });
-  $$('[data-next]', el).forEach(b => b.onclick = () => advance(DB.get('orders', b.dataset.next)));
+  $$('[data-next]', el).forEach(b => b.onclick = () => { const o = DB.get('orders', b.dataset.next); if (!o.items.length) return go('orden', o.id); advance(o); });
   $$('[data-trk]', el).forEach(b => b.onclick = () => sendTrack(b.dataset.trk));
   $$('[data-acc]', el).forEach(b => b.onclick = () => acceptOnline(DB.get('inbox', b.dataset.acc)));
   $$('[data-rej]', el).forEach(b => b.onclick = () => ask('Rechazar pedido online', [{ name: 'motivo', label: 'Motivo (lo ve el cliente)', value: 'No podemos tomarlo ahora' }], v => DB.put('inbox', { ...DB.get('inbox', b.dataset.rej), estado: 'rechazado', motivo: v.motivo }), 'Rechazar'));
@@ -620,7 +646,7 @@ function sendKitchen(o) {
 /* ───────── cobrar (parcial, dividido, cuenta corriente) ───────── */
 function cobrar(id, entregar) {
   const caja = openCash();
-  if (!caja) { toast('Primero abrí la caja', 1); return go('caja'); }
+  if (!caja) return abrirCaja(() => cobrar(id, entregar), 'Abrí la caja para cobrar');
   const o0 = DB.get('orders', id);
   const bad0 = ordFalta(o0);
   if (bad0) { ordWant = bad0.id; toast(`Falta elegir las opciones de ${bad0.n}`, 1); if (route.v === 'orden' && route.id === id) { ordOpen = bad0.id; render(); } else go('orden', id); return; }
@@ -736,7 +762,7 @@ VIEWFN.cocina = el => {
   const avg = done.length ? Math.round(sum(done, k => (k.listo - k.t) / 60000) / done.length) : null;
   // resumen de producción: cuántas de cada cosa hay que hacer
   const prod = {}; ks.forEach(k => k.items.forEach((it, i) => { if (!(k.hechos || []).includes(i)) prod[it.n] = (prod[it.n] || 0) + it.q; }));
-  el.innerHTML = `<div class="page kitchen"><div class="bar"><div><h2>Cocina</h2><p class="muted">${ks.length} comandas · ${avg != null ? 'promedio ' + avg + ' min' : ''}</p></div>
+  el.innerHTML = `<div class="page kitchen"><div class="bar"><div><h2>Cocina</h2><p class="muted">${ks.length} ${ks.length === 1 ? 'comanda' : 'comandas'}${avg != null ? ' · promedio ' + avg + ' min' : ''}</p></div>
     ${tabs([['Todas', 'Todas']].concat(est.map(e => [e, e])), sel, 'st')}</div>
     ${Object.keys(prod).length ? `<div class="prodsum">${Object.entries(prod).sort((a, b) => b[1] - a[1]).map(([n, q]) => `<span><b>${q}</b> ${esc(n)}</span>`).join('')}</div>` : ''}
     <div class="kds">${ks.map(k => `<div class="kc ${mins(k.t) > 20 ? 'late' : mins(k.t) > 12 ? 'warn' : ''}"><div class="kh"><b>${esc(k.label)}</b><span>${mins(k.t)} min</span></div>
@@ -744,7 +770,7 @@ VIEWFN.cocina = el => {
       <div class="ki">${k.items.map((it, i) => `<div class="kit ${(k.hechos || []).includes(i) ? 'done' : ''}" data-k="${k.id}" data-i="${i}"><b>${it.q}</b> ${esc(it.n)}${modLines(it.mods).map(l => `<small>+ ${esc(modQ(l))}</small>`).join('')}${it.nota ? `<small class="nota">» ${esc(it.nota)}</small>` : ''}</div>`).join('')}
       ${k.nota ? `<div class="kit nota">${esc(k.nota)}</div>` : ''}</div>
       <button class="btn pri wide" data-ok="${k.id}">Listo</button></div>`).join('') || empty('Nada pendiente', 'Las comandas aparecen acá al instante')}</div>
-    ${done.length ? `<h3>Últimos listos</h3><div class="done-list">${done.map(k => `<button class="chip" data-back="${k.id}">${esc(k.label)} · ${hhmm(k.listo)} volver</button>`).join('')}</div>` : ''}</div>`;
+    ${done.length ? `<h3>Últimos listos</h3><div class="done-list">${done.map(k => `<button class="chip" data-back="${k.id}" title="Volver a pendientes">↩ ${esc(k.label)} · ${hhmm(k.listo)}</button>`).join('')}</div>` : ''}</div>`;
   $$('[data-st]', el).forEach(b => b.onclick = () => { local.set('kdsStation', b.dataset.st); render(); });
   $$('.kit[data-k]', el).forEach(d => d.onclick = () => {
     const k = DB.get('kds', d.dataset.k), i = +d.dataset.i; const h = k.hechos || [];
