@@ -116,3 +116,20 @@ Ivan: "en Fudo clickeo una mesa, se redondea, y me aparece lo que pidió así al
 - Después de **Enviar a cocina** la mesa queda marcada (se imprime igual) para poder seguir sumando; después de **Cobrar** vuelve a quedar sin selección. Mostrador y delivery siguen en pantalla completa (`#orden/<id>`); una mesa abierta que se abre por esa dirección redirige al salón.
 - Diferencia conocida con Fudo: el plano de arranque tiene la mesa 8 en otro lugar (en Fudo está arriba a la derecha); se acomoda con "Editar plano". No hay "+ Añadir venta" (varias ventas por mesa) todavía.
 - Pruebas: t_mesa 74, t_sel (desplegables) 18, más las 19 anteriores adaptadas; toque de mesa → panel ≈ 6 ms en la página.
+
+## Salón: segunda pasada, copia fiel de Fudo (26/12, 23:50)
+Ivan (con capturas): "hay cosas que no me gustan como las diseñaste, poco accesible y fácil de entender. Seguí mirando Fudo y copiate más… duplicalo y copiá todo, para después implementar nuestros cambios."
+Fudo mirado de nuevo en solo lectura (no se tocó nada). Lo que se copió:
+- **Mesas**: libre verde `#79df9d`/borde `#38ae93`, ocupada roja `#f15d64`/`#cc3333`, **cuenta pedida azul `#428df1`/`#4747b5`** (antes naranja), reservada gris-azul. Cada mesa muestra número grande + mozo + píldora blanca con personas; la elegida lleva anillo amarillo. Barra gris `#666` de zonas con contadores de colores por estado (ocupadas / cuenta pedida) y botón "≡" (editar plano). Selector Plano / 3D / Lista.
+- **Panel derecho** (`.fx-side`, fondo `#f6f6f6`): barra oscura "Ir a mesa" arriba, cabecera de color por estado "MESA N", barra gris "VENTA 1" con ✓ y ✎ (menú: Editar venta / Mover venta / Anular venta), línea "**3 personas**, mozo, fecha hora" (tocar personas las cambia), barra gris "ADICIONAR" con ⚙ (mostrar favoritos / hora), fila con **＋** naranja + buscador + favoritos, lista de renglones, barra gris de Total, y al pie "% Aplicar descuento" y "Cerrar mesa N".
+- **Mesa libre = formulario** (como Fudo): Personas con −/+, Cliente, Camarero (por defecto el que está logueado), Comentario y botón "Abrir mesa" (apagado hasta poner personas). Si hay una reserva para esa mesa, avisa y precarga nombre y personas. La orden se crea recién al tocar "Abrir mesa".
+- **Productos**: un toque = una línea nueva con cantidad 1 (no se agrupan; cada unidad es su renglón, como Fudo). Los que tienen opciones salen en un **bloque amarillo** arriba del ticket con un desplegable por grupo ("--- EXTRAS ---"), fichas con ✕ de lo elegido y "＋ aclaración"; lo obligatorio que falta se marca ("Falta elegir…") y no deja enviar ni cobrar, pero **ya no abre una pantalla aparte**. Lo enviado pasa al ticket sin bloque amarillo. Renglón pendiente con franja naranja; ✕ saca la línea (pendiente sin preguntar; ya enviada pide motivo y queda en `bajas`).
+- **＋ ADICIONAR** (ventana): categorías a la izquierda, productos con círculo contador y precio a la derecha, buscador arriba, Cancelar / Continuar (N). Tocar suma uno, el − saca uno; Enter en el buscador suma el primero.
+- **Celular**: sin mesa elegida solo se ve el plano; al elegir una, el panel ocupa toda la pantalla con "‹ Mesas".
+
+**Diferencias con Fudo que quedaron a propósito o pendientes**
+- Fudo **no tiene botón "Enviar a cocina"**; acá se mantiene abajo ("Enviar a cocina (N)", solo si hay algo pendiente) hasta que Ivan diga cómo sale la comanda en Fudo (¿sola al agregar o al salir de la mesa?).
+- El ✓ de la barra VENTA se mapeó a "pedir la cuenta" (precuenta): el significado real en Fudo no está verificado.
+- Sin implementar todavía: "+ Añadir venta" (varias ventas en una mesa), "Mover productos" y "Etiqueta de venta".
+- Mostrador y delivery siguen en pantalla completa (`#orden/<id>`) con el diseño anterior; falta pasarlos al mismo panel.
+- Pruebas: 20 scripts de punta a punta (t_mesa 85, t_sel 22, t_order 58, t_fudo 28, t_flow 22, etc.), todos en verde.

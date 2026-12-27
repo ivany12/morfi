@@ -320,7 +320,7 @@ function toast(msg, bad) {
 function modal(html, onMount, wide) {
   const w = document.createElement('div');
   w.className = 'modal-bg' + (wide === 'panel' ? ' panel' : '');
-  w.innerHTML = `<div class="modal ${wide === true ? 'wide' : ''}" role="dialog">${html}</div>`;
+  w.innerHTML = `<div class="modal ${wide === true ? 'wide' : typeof wide === 'string' && wide !== 'panel' ? wide : ''}" role="dialog">${html}</div>`;
   if (wide === 'panel') $$('.modal-bg.panel').forEach(x => x.remove()); // un solo panel lateral a la vez
   w.addEventListener('click', e => { if (e.target === w || e.target.closest('[data-close]')) w.remove(); });
   document.body.appendChild(w);

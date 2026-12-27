@@ -15,7 +15,7 @@ function arScene(z, tables, info, rot, accent, selT) {
   const rp = (x, y) => rot === 1 ? [rows - y, x] : rot === 2 ? [cols - x, rows - y] : rot === 3 ? [y, cols - x] : [x, y];
   const P = (x, y, zz = 0) => [(x - y) * C * U, (x + y) * S * U - zz * U];
   const pt = (x, y, zz) => P(x, y, zz).map(v => v.toFixed(1)).join(',');
-  const PAL = { free: ['#ecece7', '#bdbdb5', '#96968f'], busy: [accent, shade(accent, .8), shade(accent, .62)], bill: ['#ff8a1f', '#cf6f19', '#a05413'], res: ['#a9bad2', '#8497b2', '#667892'] };
+  const PAL = { free: ['#ecece7', '#bdbdb5', '#96968f'], busy: [accent, shade(accent, .8), shade(accent, .62)], bill: ['#428df1', '#2f6fc4', '#22539a'], res: ['#a9bad2', '#8497b2', '#667892'] };
   const CH = ['#4a4a46', '#32312f', '#232220'];
   const box = (x0, y0, x1, y1, z0, z1, col, cls) =>
     `<polygon points="${pt(x0, y1, z0)} ${pt(x1, y1, z0)} ${pt(x1, y1, z1)} ${pt(x0, y1, z1)}" fill="${col[1]}"/>` +
@@ -67,7 +67,7 @@ function arScene(z, tables, info, rot, accent, selT) {
     const r = it.half + .06, o = .07;
     if (it.round) { const [px, py] = P(it.cx + o, it.cy + o, 0); floor += `<ellipse cx="${px}" cy="${py}" rx="${r * RX * U}" ry="${r * RY * U}" fill="rgba(0,0,0,.45)"/>`; }
     else floor += `<polygon points="${pt(it.cx - r + o, it.cy - r + o, 0)} ${pt(it.cx + r + o, it.cy - r + o, 0)} ${pt(it.cx + r + o, it.cy + r + o, 0)} ${pt(it.cx - r + o, it.cy + r + o, 0)}" fill="rgba(0,0,0,.45)"/>`;
-    if (it.I.st === 'bill' || (it.I.st === 'busy' && it.I.m > 45)) { const [px, py] = P(it.cx, it.cy, 0); floor += `<ellipse class="ar-pulse" cx="${px}" cy="${py}" rx="${(it.half + .55) * RX * U}" ry="${(it.half + .55) * RY * U}" fill="none" stroke="${it.I.st === 'bill' ? '#ff8a1f' : '#ff4d3d'}" stroke-width="2.5"/>`; }
+    if (it.I.st === 'bill' || (it.I.st === 'busy' && it.I.m > 45)) { const [px, py] = P(it.cx, it.cy, 0); floor += `<ellipse class="ar-pulse" cx="${px}" cy="${py}" rx="${(it.half + .55) * RX * U}" ry="${(it.half + .55) * RY * U}" fill="none" stroke="${it.I.st === 'bill' ? '#428df1' : '#ff4d3d'}" stroke-width="2.5"/>`; }
   });
   // cuerpo, líneas guía y etiquetas
   let body = '', leaders = '', labels = '';
@@ -80,7 +80,7 @@ function arScene(z, tables, info, rot, accent, selT) {
     const it = o.it, I = it.I;
     body += `<g stroke="rgba(0,0,0,.35)" stroke-width=".7" stroke-linejoin="round">${tableSvg(it)}</g>`;
     const free = I.st === 'free', [tx, ty] = P(it.cx, it.cy, TH), [ax, ay] = P(it.cx, it.cy, TH + (free ? .42 : .85));
-    const lc = { free: '#8a8a82', busy: accent, bill: '#ff8a1f', res: '#a9bad2' }[I.st];
+    const lc = { free: '#8a8a82', busy: accent, bill: '#428df1', res: '#a9bad2' }[I.st];
     leaders += `<line x1="${tx.toFixed(1)}" y1="${ty.toFixed(1)}" x2="${ax.toFixed(1)}" y2="${ay.toFixed(1)}" stroke="${lc}" stroke-width="1.4"/><circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="3" fill="${lc}"/>`;
     const late = I.st === 'busy' && I.m > 45;
     const inner = I.st === 'busy' || I.st === 'bill' ? `<span class="i"><b>${money(I.c.total)}</b><em>${I.st === 'bill' ? 'CUENTA · ' : ''}${I.m} min${I.o.pax ? ' · ' + I.o.pax + 'p' : ''}</em></span>` : I.st === 'res' ? `<span class="i"><b>${esc(I.r.hora)}</b><em>${esc(I.r.nombre)}</em></span>` : '';
@@ -127,9 +127,9 @@ VIEWFN.salon = el => {
       // plano plano, como en Fudo: cada mesa en su lugar, roja si está ocupada y verde si está libre; la elegida lleva un aro amarillo
       const rs = [...new Set(tables.map(t => t.r))].sort((a, b) => a - b), cs = [...new Set(tables.map(t => t.c))].sort((a, b) => a - b);
       main = `<div class="flat" style="--c:${cs.length};--r:${rs.length}">${tables.map(t => {
-        const I = info(t), late = I.st === 'busy' && I.m > 45;
-        const sub = I.st === 'busy' || I.st === 'bill' ? `<em>${money(I.c.total)}</em><small>${I.st === 'bill' ? 'pidió la cuenta' : I.m + ' min'}</small>` : I.st === 'res' ? `<em>${esc(I.r.hora)}</em><small>${esc(I.r.nombre)}</small>` : '';
-        return `<button class="fm ${I.st}${late ? ' late' : ''}${t.shape === 'rd' ? ' rd' : ''}${t.size === 's' ? ' sm' : ''}${selT === t.n ? ' sel' : ''}" data-m="${esc(t.n)}" style="grid-row:${rs.indexOf(t.r) + 1};grid-column:${cs.indexOf(t.c) + 1}" aria-label="Mesa ${esc(t.n)}"><b>${esc(t.n)}</b>${sub}${I.o && I.o.pax ? `<i class="fp" title="Personas">${I.o.pax}</i>` : ''}</button>`;
+        const I = info(t);
+        const sub = I.st === 'busy' || I.st === 'bill' ? `<span class="fw">${esc(I.o.mozo || I.o.por || '')}</span>${I.o.pax ? `<i class="fp" title="Personas">${I.o.pax}</i>` : ''}` : I.st === 'res' ? `<span class="fw">${esc(I.r.hora)}</span>` : '';
+        return `<button class="fm ${I.st}${t.shape === 'rd' ? ' rd' : ''}${t.size === 's' ? ' sm' : ''}${selT === t.n ? ' sel' : ''}" data-m="${esc(t.n)}" style="grid-row:${rs.indexOf(t.r) + 1};grid-column:${cs.indexOf(t.c) + 1}" aria-label="Mesa ${esc(t.n)}"><b>${esc(t.n)}</b>${sub}</button>`;
       }).join('')}</div>`;
     }
   } else if (vista === 'local') {
@@ -149,11 +149,11 @@ VIEWFN.salon = el => {
   }
   if (!planEdit) {
     // ── salón con panel (como Fudo): el plano a la izquierda y, al elegir una mesa, su pedido a la derecha sin cambiar de pantalla ──
-    const zoneTabs = `<div class="zonetabs">${zonas.map((zz, i) => `<button class="${i === zonaSel ? 'on' : ''}" data-z="${i}">${esc(zz.name)}${busyIn(zz) ? ` <b>${busyIn(zz)}</b>` : ''}</button>`).join('')}</div>`;
-    const vistas = `<div class="seg in">${[['flat', 'Plano'], ['local', 'Local 3D'], ['lista', 'Lista']].map(([k, l]) => `<button class="${k === vista ? 'on' : ''}" data-vista="${k}">${l}</button>`).join('')}</div>`;
-    const legend = `<div class="legend"><span><i class="lg free"></i>Libre</span><span><i class="lg busy"></i>Ocupada</span><span><i class="lg bill"></i>Pidió la cuenta</span><span><i class="lg res"></i>Reservada</span></div>`;
-    const mapInner = `<div class="sal-top">${vista === 'lista' ? '<span></span>' : zoneTabs}<div class="sal-tools"><input id="goto" class="goto" placeholder="Ir a mesa" autocomplete="off" autocapitalize="characters" aria-label="Ir a mesa">${vistas}${can('stock') ? '<button class="btn sm" id="pedit">Editar plano</button>' : ''}</div></div>
-      <p class="sal-sum muted">${abiertas.length} ${abiertas.length === 1 ? 'mesa abierta' : 'mesas abiertas'} · ${money(tot)} en curso${resHoy.length ? ` · ${resHoy.length} ${resHoy.length === 1 ? 'reserva' : 'reservas'} hoy` : ''}</p>${main}${vista === 'flat' ? legend : ''}`;
+    const badges = zz => { const ts = zonaTables(zz, zonas.indexOf(zz), zonas), n = f => ts.filter(t => abiertas.some(o => o.mesa === t.n && f(o))).length, nb = n(o => o.cuenta), nu = n(o => !o.cuenta); return (nu ? `<i class="fb busy">${nu}</i>` : '') + (nb ? `<i class="fb bill">${nb}</i>` : ''); };
+    const zoneTabs = `<div class="fx-zones">${zonas.map((zz, i) => `<button class="fx-z ${i === zonaSel ? 'on' : ''}" data-z="${i}">${esc(zz.name)}${badges(zz)}</button>`).join('')}</div>`;
+    const vistas = `<div class="fx-vs">${[['flat', 'Plano'], ['local', '3D'], ['lista', 'Lista']].map(([k, l]) => `<button class="${k === vista ? 'on' : ''}" data-vista="${k}">${l}</button>`).join('')}</div>`;
+    const gotoHtml = `<div class="fx-goto">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 16)}<input id="goto" placeholder="Ir a mesa" autocomplete="off" autocapitalize="characters" aria-label="Ir a mesa"></div>`;
+    const mapInner = `<div class="fx-zt">${vista === 'lista' ? '<span class="fx-zones"></span>' : zoneTabs}<div class="fx-zt-r">${vistas}${can('stock') ? '<button type="button" class="fx-cfg" id="pedit" title="Configurar salas y mesas" aria-label="Configurar salas y mesas">≡</button>' : ''}</div></div><div class="fx-plan" data-keep="map">${main}</div>`;
     const bindAll = () => {
       $$('[data-z]', el).forEach(b => b.onclick = () => { zonaSel = +b.dataset.z; render(); });
       $$('[data-vista]', el).forEach(b => b.onclick = () => { salonVista = b.dataset.vista; local.set('salonVista', salonVista); render(); });
@@ -170,11 +170,11 @@ VIEWFN.salon = el => {
       $$('[data-m]', el).forEach(b => b.onclick = () => selMesa(b.dataset.m));
     };
     if (selT == null) {
-      el.innerHTML = `<div class="order sal"><section class="carta sal-left" data-keep="map">${mapInner}</section><section class="ticket sal-empty"><div class="sal-hint"><b>Tocá una mesa</b><span>y su pedido aparece acá, sin salir del plano</span></div></section></div>`;
+      el.innerHTML = `<div class="fx"><section class="fx-map">${mapInner}</section><aside class="fx-side">${gotoHtml}<div class="fx-none"><span>‹</span> Seleccioná una mesa</div></aside></div>`;
       return bindAll();
     }
     const vo = abiertas.find(x => x.mesa === selT) || virtualMesa(selT, resHoy.find(x => x.mesa === selT));
-    return orderUI(el, vo, { mesa: selT, mapInner, bindMap: bindAll, resv: resHoy.find(x => x.mesa === selT) || null });
+    return orderUI(el, vo, { mesa: selT, mapInner, gotoHtml, bindMap: bindAll, resv: resHoy.find(x => x.mesa === selT) || null });
   }
   el.innerHTML = `<div class="page"><div class="bar"><div><h2>Salón</h2><p class="muted">${abiertas.length} mesas abiertas · ${money(tot)} en curso${resHoy.length ? ` · ${resHoy.length} reservas hoy` : ''}</p></div>
     <div class="quick">${planEdit ? '<button class="btn" id="zadd">+ Zona</button><button class="btn" id="zren">Renombrar zona</button><button class="btn ghost danger-t" id="zdel">Borrar zona</button><button class="btn pri" id="pdone">Listo</button>'
@@ -381,7 +381,7 @@ function acceptOnline(i) {
 }
 
 /* ───────── pantalla de pedido / mesa ───────── */
-let cartaOpen = false, paxOpen = false, catSel = null, mobTab = 'carta', lastOrder = null, ordQ = '', ordFlash = null, ordOpen = null, ordWant = null, mobAuto = false;
+let fxDraft = null, cartaOpen = false, paxOpen = false, catSel = null, mobTab = 'carta', lastOrder = null, ordQ = '', ordFlash = null, ordOpen = null, ordWant = null, mobAuto = false;
 const CCOL = ['#f2b800', '#d6422f', '#2f8f5b', '#2b6cb0', '#e8791d', '#7a4fb5', '#1f9aa8', '#c2487b']; // un color por categoría: se ubican de un vistazo
 // Opciones de un renglón del ticket (grupos modificadores). Se eligen ahí mismo, debajo del producto, sin abrir otra pantalla.
 // Cada opción se puede elegir varias veces (Happy hour = 2 cervezas, pueden ser iguales); tope del grupo = max, tope por opción = opts[].max.
@@ -433,7 +433,7 @@ function orderUI(el, o, P) {
     const ya = DB.list('orders').find(x => x.estado === 'abierta' && x.tipo === 'mesa' && x.mesa === P.mesa); // otro dispositivo se adelantó
     if (ya) { o = ya; return ya.id; }
     const r = P.resv;
-    o = newOrder({ tipo: 'mesa', canal: 'Salón', mesa: P.mesa, pax: o.pax || 0, mozo: ME.name, cliente: o.cliente || null, ...(r ? { resId: r.id } : {}) });
+    o = newOrder({ tipo: 'mesa', canal: 'Salón', mesa: P.mesa, pax: o.pax || 0, mozo: o.mozo || ME.name, cliente: o.cliente || null, ...(o.nota ? { nota: o.nota } : {}), ...(r ? { resId: r.id } : {}) });
     if (r) DB.put('reservas', { ...r, estado: 'sentada' });
     return o.id;
   };
@@ -442,8 +442,8 @@ function orderUI(el, o, P) {
   const cats = DB.list('cats').sort((a, b) => a.pos - b.pos);
   const prods = DB.list('prods').filter(p => p.active !== false && p.sellAlone !== false).sort((a, b) => a.pos - b.pos);
   const okey = PANEL ? 'm:' + P.mesa : o.id; // en el panel la clave es la mesa: crear el pedido a mitad de carga no reinicia nada
-  if (lastOrder !== okey) { lastOrder = okey; catSel = null; mobTab = 'carta'; ordQ = ''; ordOpen = ordWant; ordWant = null; mobAuto = false; cartaOpen = false; paxOpen = false; }
-  else if (ordWant) { ordOpen = ordWant; ordWant = null; }
+  if (lastOrder !== okey) { lastOrder = okey; catSel = null; mobTab = 'carta'; ordQ = ''; ordOpen = PANEL ? null : ordWant; if (PANEL && ordWant) ordFlash = ordWant; ordWant = null; mobAuto = false; cartaOpen = false; paxOpen = false; fxDraft = null; }
+  else if (ordWant) { if (PANEL) ordFlash = ordWant; else ordOpen = ordWant; ordWant = null; }
   // "Frecuentes": los favoritos que marcaste + lo más vendido (ventas cerradas, para que no se reordene mientras cargás)
   const fav = prods.filter(p => p.fav).slice(0, 16);
   { const m = {}; DB.list('orders').forEach(x => { if (x.estado === 'cerrada') (x.items || []).forEach(i => { m[i.pid] = (m[i.pid] || 0) + i.q; }); });
@@ -483,17 +483,53 @@ function orderUI(el, o, P) {
         <div class="it-n" data-edit="${i}">${esc(it.n)}${modLines(it.mods).map(l => `<small class="mm"><span>${esc(modQ(l))}${l.p ? ` <i>${money(l.p * l.q)}</i>` : ''}</span>${ed && l.g !== 'promo' ? `<button type="button" class="mx" data-mx="${i}" data-g="${esc(l.g)}" data-n="${esc(l.n)}" aria-label="Sacar uno">−</button>` : ''}</small>`).join('')}${it.nota ? `<small class="nota">» ${esc(it.nota)}</small>` : ''}${fal.length ? `<span class="falta">Falta elegir: ${esc(fal.map(g => g.name).join(', '))}</span>` : ''}${ed && !isOpen && !fal.length && extra ? `<span class="xbtn">${extra}</span>` : ''}</div>
         <div class="it-p">${money(itemTotal(it))}${it.sent ? '<small>enviado</small>' : ''}</div>${isOpen ? optsPanel(it, i) : optG.length ? selsHtml(it, i, optG) : ''}</div>`;
   };
-  const cwrapHtml = `<div class="cwrap"><div class="ctabs" id="ctabs" data-keep="rail">${fav.length ? `<button class="ctab fv ${catSel === 'fav' ? 'on' : ''}" data-cat="fav">★ Frecuentes</button>` : ''}${cats.filter(ct => prods.some(p => p.cat === ct.id)).map(ct => `<button class="ctab ${ct.id === catSel ? 'on' : ''}" data-cat="${ct.id}" style="--cc:${ccol.get(ct.id)}">${esc(ct.name)}</button>`).join('')}</div><div class="plist" id="prods" data-keep="prods" role="listbox"></div></div>`;
-  // cabecera del panel (como Fudo): barra de color según el estado de la mesa, con ✓ cobrar y ✎ más opciones, y una línea de datos
+  // ───────── panel de la mesa: copia de Fudo (cabecera de color, venta, adicionar, desplegables amarillos, total y cerrar mesa) ─────────
   const stCls = o.cuenta ? 'bill' : o.id ? 'busy' : P && P.resv ? 'res' : 'free';
-  const panelHead = !PANEL ? '' : `<div class="sd-head ${stCls}"><button type="button" class="btn ghost sm only-narrow" id="back">← Mesas</button><b>MESA ${esc(P.mesa)}</b><span class="sd-num">${o.id ? '#' + esc(o.num) : o.cuenta ? '' : P.resv ? 'reservada' : 'libre'}</span><span class="sd-sp"></span>${o.id && can('cobrar') ? `<button type="button" class="ib" id="hchk" title="Cobrar" aria-label="Cobrar">✓</button>` : ''}<button type="button" class="ib" id="hedit" title="Más opciones" aria-label="Más opciones">✎</button></div>
-    <div class="sd-info">${o.pax ? `<button type="button" class="lnk" id="paxe" aria-expanded="${paxOpen}" title="Cambiar la cantidad de personas">${o.pax} persona${o.pax > 1 ? 's' : ''} ✎</button>` : 'Sin cargar personas'}${o.cliente && o.cliente.nombre ? ' · ' + esc(o.cliente.nombre) : ''}${o.id ? ` · ${esc(o.canal || 'Salón')} · ${fecha(o.creado)} ${hhmm(o.creado)} · ${esc(o.mozo || o.por)}` : P.resv ? ` · reserva ${esc(P.resv.hora)} ${esc(P.resv.nombre)}` : ' · mesa libre'}${o.nota ? `<span class="nota">» ${esc(o.nota)}</span>` : ''}${o.cliente && o.cliente.id && saldoCliente(o.cliente.id) > 0 ? ` <span class="pill warn">Debe ${money(saldoCliente(o.cliente.id))}</span>` : ''}</div>
-    ${!o.pax || paxOpen ? `<div class="pax" role="group" aria-label="Personas"><span class="pl ${o.pax ? '' : 'ask'}">${o.pax ? 'Personas' : '¿Cuántos son?'}</span>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<button type="button" class="px ${o.pax === n ? 'on' : ''}" data-px="${n}">${n}</button>`).join('')}<button type="button" class="px ${o.pax > 8 ? 'on' : ''}" data-px="more">${o.pax > 8 ? o.pax : '9+'}</button></div>` : ''}
-    <div class="sd-add"><button type="button" class="plus ${cartaOpen ? 'on' : ''}" id="plus" aria-label="Carta completa" title="Carta completa">＋</button><div class="sd-q"><input class="search" id="q" data-live placeholder="Buscar producto…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Buscar producto"><button class="sclr" id="qx" type="button" aria-label="Borrar búsqueda" hidden>×</button><div class="qres" id="qres" role="listbox" hidden></div></div></div>
-    ${fav.length ? `<div class="favs" role="group" aria-label="Favoritos">${fav.slice(0, 10).map(p => `<button type="button" class="fc" data-fp="${p.id}" style="--cc:${ccol.get(p.cat) || 'var(--acc)'}">${esc(p.name)}${pendQ.get(p.id) ? `<i>${pendQ.get(p.id)}</i>` : ''}</button>`).join('')}</div>` : ''}`;
-  el.innerHTML = `<div class="order ${PANEL ? 'sal has-sel' + (cartaOpen ? ' carta-open' : '') : mobTab === 'ticket' ? 'show-ticket' : ''}">
-    <section class="carta${PANEL && !cartaOpen ? ' sal-left' : ''}" data-keep="${PANEL && !cartaOpen ? 'map' : 'carta'}">${PANEL ? (cartaOpen ? `
-      <div class="bar tight"><button class="btn ghost sm" id="cclose">← Mesas</button><h2>${esc(orderLabel(o))}</h2></div>${cwrapHtml}` : P.mapInner) : `
+  const users = DB.list('users').filter(u => u.active !== false).map(u => u.name).sort((a, b) => a.localeCompare(b, 'es'));
+  const mozoOpts = n => users.concat(n && !users.includes(n) ? [n] : []);
+  const fxFavOn = local.get('fxFav') !== false, fxHoraOn = local.get('fxHora') === true;
+  const chosenMods = it => modLines(it.mods).filter(l => l.g !== 'promo');
+  const qchipsHtml = (it, i) => (settings().aclaraciones || []).length ? `<div class="qchips">${settings().aclaraciones.map(a => `<button type="button" class="qc ${notaHas(it.nota, a) ? 'on' : ''}" data-qc="${i}" data-t="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : '';
+  // bloque amarillo: el producto recién agregado con sus desplegables (uno por grupo), sin abrir otra pantalla
+  const fxPendHtml = (it, i) => {
+    const gs = itGroups(it), fal = itFalta(it), op = ordOpen === it.id, ch = chosenMods(it);
+    return `<div class="fx-pi ${fal.length ? 'bad' : ''} ${it.id === ordFlash ? 'flash' : ''}"><div class="fx-pn"><b>${esc(it.n)}</b><span>#${i + 1}</span></div>
+      ${gs.length ? selsHtml(it, i, gs) : ''}
+      ${ch.length ? `<div class="fx-ch">${ch.map(l => `<span class="chs">${esc(modQ(l))}${l.p ? ` <i>${money(l.p * l.q)}</i>` : ''}<button type="button" class="mx" data-mx="${i}" data-g="${esc(l.g)}" data-n="${esc(l.n)}" aria-label="Sacar uno">×</button></span>`).join('')}</div>` : ''}
+      ${fal.length ? `<div class="falta">Falta elegir: ${esc(fal.map(g => g.name).join(', '))}</div>` : ''}
+      ${op ? `<div class="fx-note">${qchipsHtml(it, i)}<div class="fx-nr"><input class="onote" data-note="${i}" value="${esc(it.nota || '')}" placeholder="Aclaración (ej: sin cebolla, bien cocida)" maxlength="140" autocomplete="off"><button type="button" class="btn sm" data-done="${i}">Listo</button></div></div>` : `<button type="button" class="fx-addnote" data-edit="${i}">${it.nota ? '» ' + esc(it.nota) : '＋ aclaración'}</button>`}</div>`;
+  };
+  // renglón de la venta: "1 · NOMBRE · $ · ✕". Cada unidad es su renglón; lo pendiente lleva franja naranja
+  const fxLineHtml = (it, i) => {
+    const subs = chosenMods(it).concat(modLines(it.mods).filter(l => l.g === 'promo'));
+    return `<div class="fx-it ${it.sent ? '' : 'new'} ${itFalta(it).length && !it.sent ? 'bad' : ''} ${it.id === ordFlash ? 'flash' : ''}"><span class="q">${it.q}</span><span class="n" ${it.sent ? '' : `data-edit="${i}"`}>${esc(it.n)}${it.nota ? `<em>» ${esc(it.nota)}</em>` : ''}${fxHoraOn && it.t ? `<small>${hhmm(it.t)}</small>` : ''}</span><span class="p">${money(itemTotal(it))}</span><button type="button" class="x" data-q="${i}" data-d="-1" aria-label="Sacar ${esc(it.n)}" title="Sacar">✕</button>${subs.map(l => `<div class="sub"><span>${esc(modQ(l))}</span>${l.p ? `<i>${money(l.p * l.q)}</i>` : ''}</div>`).join('')}</div>`;
+  };
+  // mesa libre: formulario de apertura, igual que en Fudo ("Abrir mesa" se habilita al cargar las personas)
+  if (PANEL && !o.id && (!fxDraft || fxDraft.k !== P.mesa)) fxDraft = { k: P.mesa, pax: o.pax || '', cli: (o.cliente && o.cliente.nombre) || '', mozo: o.mozo || ME.name, nota: '' };
+  const fxFormHtml = () => `${P.resv ? `<div class="fx-resv">Reserva ${esc(P.resv.hora)} · ${esc(P.resv.nombre)}${P.resv.pax ? ' · ' + esc(P.resv.pax) + ' personas' : ''}</div>` : ''}
+    <form class="fx-form" id="fxf" autocomplete="off" novalidate>
+      <label><span>Personas <em>*</em></span><div class="fx-step"><button type="button" data-st="-1" aria-label="Menos">−</button><input id="fpax" inputmode="numeric" maxlength="3" value="${esc(fxDraft.pax)}" aria-label="Personas"><button type="button" data-st="1" aria-label="Más">+</button></div></label>
+      <label><span>Cliente</span><input id="fcli" value="${esc(fxDraft.cli)}" maxlength="60" autocomplete="off"></label>
+      <label><span>Camarero</span><select id="fmozo">${mozoOpts(fxDraft.mozo).map(n => `<option ${n === fxDraft.mozo ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <label><span>Comentario</span><textarea id="fnota" rows="2" maxlength="200">${esc(fxDraft.nota)}</textarea></label>
+      <button type="button" class="fx-open" id="fopen" ${+fxDraft.pax > 0 ? '' : 'disabled'}>Abrir mesa</button></form>`;
+  const fxHead = `<div class="fx-head ${stCls}"><button type="button" class="fx-back only-narrow" id="back" aria-label="Volver a las mesas">‹ Mesas</button><b>MESA ${esc(P ? P.mesa : '')}</b></div>`;
+  const fxSaleHtml = () => `<div class="fx-sale"><b>VENTA ${esc(o.num)}</b><span class="fx-sp"></span>
+      <button type="button" class="fx-ib ${o.cuenta ? 'on' : ''}" id="cuenta" title="Precuenta: pedir la cuenta" aria-label="Precuenta">✓</button>
+      <button type="button" class="fx-ib" id="mas" title="Editar venta" aria-haspopup="menu" aria-expanded="false" aria-label="Editar venta">✎</button>
+      <div class="fx-pop" id="masp" role="menu" hidden><button type="button" id="editv" role="menuitem">Editar venta</button><button type="button" id="mover" role="menuitem">Mover venta</button><button type="button" id="anular" class="danger-t" role="menuitem">${o.items.length ? 'Anular venta' : 'Borrar venta'}</button></div></div>
+    <div class="fx-info"><button type="button" class="lnk" id="paxe" title="Cambiar la cantidad de personas"><b>${o.pax ? o.pax + ' persona' + (o.pax > 1 ? 's' : '') : 'Cargar personas'}</b></button>, ${esc(o.mozo || o.por || '')}, ${fecha(o.creado)} ${hhmm(o.creado)}${o.cliente && o.cliente.nombre ? ` · <b>${esc(o.cliente.nombre)}</b>` : ''}${o.nota ? `<span class="nota">» ${esc(o.nota)}</span>` : ''}${o.cliente && o.cliente.id && saldoCliente(o.cliente.id) > 0 ? ` <span class="pill warn">Debe ${money(saldoCliente(o.cliente.id))}</span>` : ''}</div>
+    <div class="fx-bar"><span>ADICIONAR</span><button type="button" class="fx-ib" id="fxcfg" title="Opciones" aria-haspopup="menu" aria-expanded="false" aria-label="Opciones de adicionar">⚙</button>
+      <div class="fx-pop" id="fxcfgp" role="menu" hidden><button type="button" id="fxfav" role="menuitemcheckbox" aria-checked="${fxFavOn}">${fxFavOn ? '✓ ' : ''}Mostrar favoritos</button><button type="button" id="fxhora" role="menuitemcheckbox" aria-checked="${fxHoraOn}">${fxHoraOn ? '✓ ' : ''}Mostrar hora de adición</button></div></div>
+    <div class="fx-add"><button type="button" class="fx-plus" id="plus" aria-label="Adicionar: carta completa" title="Adicionar (carta completa)">+</button><div class="sd-q"><input class="search" id="q" data-live placeholder="Buscar producto…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Buscar producto"><button class="sclr" id="qx" type="button" aria-label="Borrar búsqueda" hidden>×</button><div class="qres" id="qres" role="listbox" hidden></div></div></div>
+    ${fxFavOn && fav.length ? `<div class="favs" role="group" aria-label="Favoritos">${fav.slice(0, 10).map(p => `<button type="button" class="fc" data-fp="${p.id}">${esc(p.name)}${pendQ.get(p.id) ? `<i>${pendQ.get(p.id)}</i>` : ''}</button>`).join('')}</div>` : ''}
+    <div class="fx-scroll" data-keep="items">${o.items.some(i => !i.sent) ? `<div class="fx-yel">${o.items.map((it, i) => !it.sent && (itGroups(it).length || ordOpen === it.id) ? fxPendHtml(it, i) : '').join('')}</div>` : ''}
+      <div class="fx-items">${o.items.map((it, i) => fxLineHtml(it, i)).join('') || `<p class="fx-vacio">Sin productos: buscá arriba o tocá +</p>`}</div></div>
+    <div class="fx-tot">${c.desc || o.envio || o.propina || c.pagado ? `<div class="fx-sub">${c.desc ? `<div><span>Descuento ${o.desc.tipo === '%' ? o.desc.v + '%' : ''}</span><span>−${money(c.desc)}</span></div>` : ''}${o.propina ? `<div><span>Propina</span><span>${money(o.propina)}</span></div>` : ''}${c.pagado ? `<div><span>Pagado</span><span>${money(c.pagado)}</span></div>` : ''}</div>` : ''}<div class="fx-big"><span>${c.pagado && c.resta > 0 ? 'Falta:' : 'Total:'}</span><b>${money(c.pagado && c.resta > 0 ? c.resta : c.total)}</b></div></div>
+    <div class="fx-foot">${pend ? `<button type="button" class="fx-send" id="send">Enviar a cocina (${pend})</button>` : ''}<button type="button" class="fx-disc" id="desc" ${can('desc') ? '' : 'disabled'}>% Aplicar descuento${o.desc ? ' ✓' : ''}</button>${can('cobrar') ? `<button type="button" class="fx-close" id="cobrar" ${o.items.length ? '' : 'disabled'}>Cerrar mesa ${esc(P ? P.mesa : '')}</button>` : ''}</div>`;
+  const fxHtml = !PANEL ? '' : `<div class="fx has-sel"><section class="fx-map">${P.mapInner}</section><aside class="fx-side">${P.gotoHtml}${fxHead}${o.id ? fxSaleHtml() : fxFormHtml()}</aside></div>`;
+  el.innerHTML = PANEL ? fxHtml : `<div class="order ${mobTab === 'ticket' ? 'show-ticket' : ''}">
+    <section class="carta" data-keep="carta">${`
       <div class="bar tight"><button class="btn ghost sm" id="back">← Volver</button><h2>${esc(orderLabel(o))}</h2></div>
       ${closed ? empty('Pedido ' + o.estado, o.estado === 'cerrada' ? 'Cobrado ' + fecha(o.cerrado) + ' ' + hhmm(o.cerrado) + (o.cobro ? ' por ' + o.cobro : '') : o.motivo || '') : `
       <div class="psb">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 20)}<input class="search" id="q" data-live placeholder="Buscar producto…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Buscar producto"><button class="sclr" id="qx" type="button" aria-label="Borrar búsqueda" hidden>×</button></div>
@@ -502,12 +538,12 @@ function orderUI(el, o, P) {
     `}
     </section>
     <section class="ticket">
-      ${PANEL ? panelHead : `<div class="tk-head"><b>${esc(orderLabel(o))}</b><span class="muted">${closed && o.pax ? o.pax + ' pers · ' : ''}abierto ${hhmm(o.creado)} · ${esc(o.mozo || o.por)}</span>
+      ${`<div class="tk-head"><b>${esc(orderLabel(o))}</b><span class="muted">${closed && o.pax ? o.pax + ' pers · ' : ''}abierto ${hhmm(o.creado)} · ${esc(o.mozo || o.por)}</span>
         ${o.tipo === 'mesa' && !closed ? `<div class="pax" role="group" aria-label="Personas"><span class="pl ${o.pax ? '' : 'ask'}">${o.pax ? 'Personas' : '¿Cuántos son?'}</span>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<button type="button" class="px ${o.pax === n ? 'on' : ''}" data-px="${n}">${n}</button>`).join('')}<button type="button" class="px ${o.pax > 8 ? 'on' : ''}" data-px="more">${o.pax > 8 ? o.pax : '9+'}</button></div>` : ''}
         ${o.cliente && (o.cliente.tel || o.cliente.dir) ? `<span class="muted">${esc(o.cliente.tel || '')} ${o.cliente.dir ? '· ' + esc(o.cliente.dir) : ''}</span>` : ''}
         ${o.cliente?.id && saldoCliente(o.cliente.id) > 0 ? `<span class="pill warn">Debe ${money(saldoCliente(o.cliente.id))}</span>` : ''}
         ${o.pagoPref ? `<span class="pill">Paga con: ${esc(o.pagoPref)}</span>` : ''}${o.nota ? `<span class="nota">» ${esc(o.nota)}</span>` : ''}</div>`}
-      <div class="items" data-keep="items">${o.items.map((it, i) => lineHtml(it, i)).join('') || empty('Sin productos', PANEL ? 'Buscá arriba o tocá ＋ para abrir la carta' : 'Tocá un producto para sumarlo')}</div>
+      <div class="items" data-keep="items">${o.items.map((it, i) => lineHtml(it, i)).join('') || empty('Sin productos', 'Tocá un producto para sumarlo')}</div>
       <div class="tot">
         ${c.desc || o.envio || o.propina ? `<div class="row"><span>Subtotal</span><span>${money(c.sub)}</span></div>` : ''}
         ${c.desc ? `<div class="row"><span>Descuento ${o.desc.tipo === '%' ? o.desc.v + '%' : ''}</span><span>−${money(c.desc)}</span></div>` : ''}
@@ -531,7 +567,7 @@ function orderUI(el, o, P) {
         </div>
       </div>      </div>`}
     </section>
-    ${PANEL ? (cartaOpen ? `<button class="mob-toggle" id="mobt">Ver pedido · ${sum(o.items, i => i.q)} · ${money(c.total)}</button>` : '') : `<button class="mob-toggle" id="mobt">${mobTab === 'carta' ? `Ver pedido · ${sum(o.items, i => i.q)} · ${money(c.total)}` : '← Volver a la carta'}</button>`}
+    <button class="mob-toggle" id="mobt">${mobTab === 'carta' ? `Ver pedido · ${sum(o.items, i => i.q)} · ${money(c.total)}` : '← Volver a la carta'}</button>
   </div>`;
 
   const backPage = () => {
@@ -547,6 +583,31 @@ function orderUI(el, o, P) {
   if ($('#back')) $('#back').onclick = PANEL ? () => go('salon') : backPage;
   if ($('#mobt')) $('#mobt').onclick = PANEL ? () => { cartaOpen = false; render(); } : () => { mobTab = mobTab === 'carta' ? 'ticket' : 'carta'; mobAuto = false; render(); };
   const save = patch => DB.put('orders', { ...curO(), ...patch });
+
+  if (PANEL && !o.id) { // mesa libre: solo el formulario de apertura (no queda ningún pedido hasta tocar «Abrir mesa»)
+    P.bindMap();
+    const fp = $('#fpax'), fo = $('#fopen');
+    const setPax = v => { v = Math.max(0, Math.min(99, Math.round(+v || 0))); fxDraft.pax = v || ''; fp.value = v || ''; fo.disabled = !(v > 0); };
+    fp.oninput = () => { fp.value = fp.value.replace(/\D/g, '').slice(0, 3); fxDraft.pax = fp.value; fo.disabled = !(+fp.value > 0); };
+    $$('[data-st]', el).forEach(b => b.onclick = () => setPax((+fp.value || 0) + +b.dataset.st));
+    $('#fcli').oninput = e => { fxDraft.cli = e.target.value; };
+    $('#fmozo').onchange = e => { fxDraft.mozo = e.target.value; };
+    $('#fnota').oninput = e => { fxDraft.nota = e.target.value; };
+    const abrir = () => {
+      const pax = +fp.value;
+      if (!(pax > 0)) { toast('Cargá cuántas personas son', 1); return fp.focus(); }
+      const nm = fxDraft.cli.trim();
+      o.pax = pax; o.mozo = fxDraft.mozo || ME.name; o.nota = fxDraft.nota.trim();
+      o.cliente = nm ? { ...(o.cliente || {}), nombre: nm } : (o.cliente && o.cliente.tel ? { ...o.cliente, nombre: '' } : null);
+      ensure(); fxDraft = null;
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      render();
+    };
+    fo.onclick = abrir;
+    [fp, $('#fcli')].forEach(inp => inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); abrir(); } });
+    if (!document.querySelector('.modal-bg') && matchMedia('(pointer:fine)').matches) { fp.focus(); try { fp.setSelectionRange(fp.value.length, fp.value.length); } catch { } }
+    return;
+  }
 
   if (closed) {
     $('#print').onclick = () => queuePrint(ticketHTML(o), 'ticket');
@@ -606,8 +667,8 @@ function orderUI(el, o, P) {
       const pr = price ?? p.price;
       const promo = price == null ? promoFor(p) : null;
       if (promo) mods = mods.concat({ g: 'promo', n: promo.nombre + ' −' + promo.pct + '%', p: -Math.round((pr + sum(mods, m => m.p)) * promo.pct / 100), pct: promo.pct });
-      let it = cur.items.find(i => !i.sent && i.pid === p.id && i.p === pr && JSON.stringify(i.mods) === JSON.stringify(mods) && (i.nota || '') === (nota || ''));
-      if (it) it.q += qty; else cur.items.push(it = { id: uid(), pid: p.id, n: p.name, p: pr, q: qty, mods, nota: nota || '', station: stationOf(), by: ME.name });
+      let it = PANEL ? null : cur.items.find(i => !i.sent && i.pid === p.id && i.p === pr && JSON.stringify(i.mods) === JSON.stringify(mods) && (i.nota || '') === (nota || ''));
+      if (it) it.q += qty; else for (let k = 0; k < (PANEL ? qty : 1); k++) cur.items.push(it = { id: uid(), pid: p.id, n: p.name, p: pr, q: PANEL ? 1 : qty, mods: PANEL ? mods.map(m => ({ ...m })) : mods, nota: nota || '', station: stationOf(), by: ME.name, t: Date.now() });
       ordFlash = it.id;
       DB.put('orders', cur);
       toast('+ ' + p.name + (promo ? ' · ' + promo.nombre : ''));
@@ -615,7 +676,7 @@ function orderUI(el, o, P) {
     if (p.libre) return ask(p.name, [{ name: 'n', label: 'Descripción', value: '' }, { name: 'p', label: 'Precio', type: 'number', inputmode: 'numeric' }], v => { if (!+v.p) return false; push([], v.n, 1, +v.p); }, 'Agregar');
     // como en Fudo: se suma al toque. Si tiene algo obligatorio (ej: "elegí 2 cervezas") las opciones se abren ahí abajo, en el mismo ticket;
     // los extras opcionales se agregan después, tocando el renglón.
-    if (!groups.some(g => gNeed(g) > 0)) return push([], '');
+    if (PANEL || !groups.some(g => gNeed(g) > 0)) return push([], '');
     const cur = curO(), promo = promoFor(p);
     const it = { id: uid(), pid: p.id, n: p.name, p: p.price, q: 1, mods: promo ? [{ g: 'promo', n: promo.nombre + ' −' + promo.pct + '%', p: -Math.round(p.price * promo.pct / 100), pct: promo.pct }] : [], nota: '', station: stationOf(), by: ME.name };
     cur.items.push(it);
@@ -623,6 +684,35 @@ function orderUI(el, o, P) {
     if (matchMedia('(max-width:760px)').matches) { if (PANEL) { if (cartaOpen) { cartaOpen = false; mobAuto = true; } } else if (mobTab !== 'ticket') { mobTab = 'ticket'; mobAuto = true; } }
     DB.put('orders', cur);
     toast('+ ' + p.name + (promo ? ' · ' + promo.nombre : ''));
+  };
+  // "+": ventana ADICIONAR de Fudo — categorías a la izquierda, productos a la derecha; cada toque suma uno, «Continuar» los agrega todos
+  const openAdd = () => {
+    const cl = cats.filter(ct => prods.some(p => p.cat === ct.id));
+    const sel = new Map();
+    let cat = (catSel && catSel !== 'fav' && cl.find(ct => ct.id === catSel) ? catSel : cl[0] && cl[0].id), qq = '';
+    modal(`<div class="fxm"><div class="fxm-h"><b>ADICIONAR</b><input id="fxq" placeholder="Buscar…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Buscar en la carta"><button type="button" class="fxm-x" data-close aria-label="Cerrar">✕</button></div>
+      <div class="fxm-b"><nav id="fxc" aria-label="Categorías"></nav><div id="fxl" role="listbox" aria-label="Productos"></div></div>
+      <div class="fxm-f"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="button" class="btn pri" id="fxok" disabled>Continuar</button></div></div>`, (m, close) => {
+      const L = $('#fxl', m), C = $('#fxc', m), Q = $('#fxq', m), OK = $('#fxok', m);
+      let shown = [];
+      const total = () => [...sel.values()].reduce((a, b) => a + b, 0);
+      const draw = () => {
+        const t = qq.trim(), srch = !!sk(t);
+        shown = srch ? search(t) : prods.filter(p => p.cat === cat);
+        C.innerHTML = cl.map(ct => `<button type="button" class="${!srch && ct.id === cat ? 'on' : ''}" data-c="${esc(ct.id)}">${esc(ct.name)}</button>`).join('');
+        L.innerHTML = shown.map(p => { const n = sel.get(p.id) || 0, out = sinStock(p), pr = promoFor(p); return `<div class="fxp ${n ? 'on' : ''} ${out ? 'out' : ''}" data-p="${esc(p.id)}" role="option" aria-selected="${!!n}" tabindex="0"><i class="rd">${n || ''}</i><span class="fxn">${esc(p.name)}${srch && cname.get(p.cat) ? `<small>${esc(cname.get(p.cat))}</small>` : ''}${out ? '<em>sin stock</em>' : ''}</span><b>${pr ? `<i class="promo">−${pr.pct}%</i> ` : ''}${money(p.price)}</b>${n ? `<span class="fxm-minus" data-minus="${esc(p.id)}" role="button" aria-label="Sacar uno de ${esc(p.name)}">−</span>` : ''}</div>`; }).join('') || `<p class="muted pnone">${srch ? `No hay «${esc(t)}» en la carta` : 'Sin productos en esta categoría'}</p>`;
+        const n = total(); OK.disabled = !n; OK.textContent = n ? `Continuar (${n})` : 'Continuar';
+      };
+      const bump = (id, d) => { const n = Math.max(0, (sel.get(id) || 0) + d); n ? sel.set(id, n) : sel.delete(id); const keep = L.scrollTop; draw(); L.scrollTop = keep; };
+      L.onclick = e => { const mi = e.target.closest('[data-minus]'); if (mi) return bump(mi.dataset.minus, -1); const r = e.target.closest('[data-p]'); if (r) bump(r.dataset.p, 1); };
+      L.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.p) { e.preventDefault(); bump(e.target.dataset.p, 1); } };
+      C.onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; cat = b.dataset.c; qq = ''; Q.value = ''; draw(); L.scrollTop = 0; };
+      Q.oninput = () => { qq = Q.value; draw(); L.scrollTop = 0; };
+      Q.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (sk(Q.value) && shown[0]) { bump(shown[0].id, 1); Q.select(); } else if (total()) OK.click(); } };
+      OK.onclick = () => { const add = [...sel]; close(); add.forEach(([id, n]) => { const p = DB.get('prods', id); if (!p) return; for (let k = 0; k < (p.libre ? 1 : n); k++) addProduct(p); }); };
+      draw();
+      if (matchMedia('(pointer:fine)').matches) Q.focus();
+    }, 'fx');
   };
   // cambios en las opciones de un renglón (se guardan al toque)
   const changeItem = (idx, fn) => {
@@ -632,7 +722,8 @@ function orderUI(el, o, P) {
     const pm = it.mods.find(m => m.g === 'promo' && m.pct); // el descuento de la promo sigue al precio con las opciones
     if (pm) pm.p = -Math.round((it.p + sum(it.mods.filter(m => m.g !== 'promo'), m => m.p)) * pm.pct / 100);
     const gs = itGroups(it);
-    if (itFalta(it).length) ordOpen = it.id;
+    if (PANEL) { /* el bloque amarillo ya muestra los desplegables */ }
+    else if (itFalta(it).length) ordOpen = it.id;
     else if (ordOpen === it.id && gs.length && gs.every(g => gNeed(g) > 0 && (gRadio(g) || gCount(it, g) >= gMax(g)))) closePanel(); // todo elegido y completo: se cierra solo
     DB.put('orders', cur);
   };
@@ -679,23 +770,24 @@ function orderUI(el, o, P) {
     if (ordOpen === it.id) closePanel(); else ordOpen = it.id;
     render();
   });
-  { // menú "Más": lo que se usa poco queda guardado ahí, para que el ticket tenga solo lo importante
-    const mas = $('#mas'), pop = $('#masp');
-    const hideP = () => { pop.hidden = true; mas.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', outside, true); document.removeEventListener('keydown', esc2, true); };
-    const outside = e => { if (!pop.contains(e.target) && !mas.contains(e.target)) hideP(); };
+  const popMenu = (btn, pop) => { // menús chicos (Más / ✎ / ⚙): se cierran al tocar afuera, con Escape o al elegir algo
+    if (!btn || !pop) return;
+    const hideP = () => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', outside, true); document.removeEventListener('keydown', esc2, true); };
+    const outside = e => { if (!pop.contains(e.target) && !btn.contains(e.target)) hideP(); };
     const esc2 = e => { if (e.key === 'Escape') { e.stopPropagation(); hideP(); } };
-    mas.onclick = () => { if (!pop.hidden) return hideP(); pop.hidden = false; mas.setAttribute('aria-expanded', 'true'); setTimeout(() => { document.addEventListener('click', outside, true); document.addEventListener('keydown', esc2, true); }, 0); };
+    btn.onclick = () => { if (!pop.hidden) return hideP(); pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); setTimeout(() => { document.addEventListener('click', outside, true); document.addEventListener('keydown', esc2, true); }, 0); };
     pop.addEventListener('click', e => { if (e.target.closest('button')) hideP(); });
-  }
-  $('#send').onclick = () => {
+  };
+  popMenu($('#mas'), $('#masp')); popMenu($('#fxcfg'), $('#fxcfgp'));
+  if ($('#send')) $('#send').onclick = () => {
     const cur = curO(), bad = ordFalta(cur);
-    if (bad) { ordOpen = bad.id; render(); return toast(`Falta elegir las opciones de ${bad.n}`, 1); }
+    if (bad) { if (PANEL) ordFlash = bad.id; else ordOpen = bad.id; render(); return toast(`Falta elegir las opciones de ${bad.n}`, 1); }
     sendKitchen(cur);
     // mesa: una vez enviada la comanda se vuelve sola al salón (un toque menos); mostrador y delivery se quedan para cobrar
     if (cur.tipo === 'mesa') { if (PANEL) { cartaOpen = false; ordOpen = null; } else go('salon'); toast('Enviada a cocina · ' + orderLabel(cur)); }
   };
-  $('#cuenta').onclick = () => { const cur = curO(); save({ cuenta: true }); queuePrint(ticketHTML(cur, 'PRECUENTA'), 'ticket'); };
-  $('#desc').onclick = () => {
+  if ($('#cuenta')) $('#cuenta').onclick = () => { const cur = curO(); save({ cuenta: true }); queuePrint(ticketHTML(cur, 'PRECUENTA'), 'ticket'); PANEL && toast('Precuenta enviada a imprimir'); };
+  if ($('#desc')) $('#desc').onclick = () => {
     const L = settings().descuentos || [];
     if (!L.length) return descCustom();
     modal(`<h3>Descuento</h3><div class="presets">${L.map((d, i) => `<button class="btn" data-pre="${i}">${esc(d.nombre)} <b>${d.tipo === '%' ? d.v + '%' : money(d.v)}</b></button>`).join('')}</div>
@@ -711,7 +803,7 @@ function orderUI(el, o, P) {
     { name: 'motivo', label: 'Motivo', value: o.desc?.motivo || '' },
     { name: 'propina', label: 'Propina $', type: 'number', inputmode: 'numeric', value: o.propina || '' }],
     v => save({ desc: +v.v ? { tipo: v.tipo, v: +v.v, motivo: v.motivo, por: ME.name } : null, propina: +v.propina || 0 }));
-  $('#nota').onclick = () => ask('Nota del pedido', [{ name: 'nota', label: 'Nota para cocina', value: o.nota || '' }], v => save({ nota: v.nota }));
+  if ($('#nota')) $('#nota').onclick = () => ask('Nota del pedido', [{ name: 'nota', label: 'Nota para cocina', value: o.nota || '' }], v => save({ nota: v.nota }));
   $('#cli') && ($('#cli').onclick = () => {
     const s2 = settings();
     ask('Datos del cliente', clienteFields(o.cliente || {}).concat(s2.envios.length ? [{ name: 'envio', label: 'Envío', type: 'select', value: s2.envios.findIndex(e => e.zona === o.zona), options: [['-1', 'Sin envío / retira']].concat(s2.envios.map((e, i) => [i, `${e.zona} · ${money(e.precio)}`])) }] : []), v => {
@@ -720,6 +812,7 @@ function orderUI(el, o, P) {
     });
     bindClienteLookup($('.modal'));
   });
+  const askPax = () => ask('Personas en la mesa', [{ name: 'pax', label: 'Cantidad', type: 'number', inputmode: 'numeric', value: peek().pax || '' }], v => save({ pax: Math.max(0, +v.pax || 0) }), 'Listo');
   $$('[data-px]', el).forEach(b => b.onclick = () => {
     paxOpen = false;
     if (b.dataset.px === 'more') return ask('Personas en la mesa', [{ name: 'pax', label: 'Cantidad', type: 'number', inputmode: 'numeric', value: o.pax > 8 ? o.pax : 9 }], v => save({ pax: Math.max(0, +v.pax || 0) }), 'Listo');
@@ -749,15 +842,20 @@ function orderUI(el, o, P) {
   });
   $('#cobrar') && ($('#cobrar').onclick = () => cobrar(o.id));
   if (PANEL) {
-    if (!cartaOpen) P.bindMap();
-    $('#plus').onclick = () => { cartaOpen = !cartaOpen; render(); };
-    $('#cclose') && ($('#cclose').onclick = () => { cartaOpen = false; render(); });
+    P.bindMap();
+    $('#plus').onclick = () => openAdd();
     $$('[data-fp]', el).forEach(b => b.onclick = () => pick(DB.get('prods', b.dataset.fp)));
-    $('#hchk') && ($('#hchk').onclick = () => cobrar(o.id));
-    $('#hedit').onclick = () => $('#mas').click();
-    $('#paxe') && ($('#paxe').onclick = () => { paxOpen = !paxOpen; render(); });
+    $('#paxe') && ($('#paxe').onclick = askPax);
+    $('#editv') && ($('#editv').onclick = () => { const cur = curO(); ask('Editar venta', [
+      { name: 'pax', label: 'Personas', type: 'number', inputmode: 'numeric', value: cur.pax || '' },
+      { name: 'cliente', label: 'Cliente', value: (cur.cliente && cur.cliente.nombre) || '' },
+      { name: 'mozo', label: 'Camarero', type: 'select', options: mozoOpts(cur.mozo || ME.name), value: cur.mozo || ME.name },
+      { name: 'nota', label: 'Comentario (sale en la comanda)', type: 'textarea', rows: 2, value: cur.nota || '' }],
+      v => { const nm = v.cliente.trim(); save({ pax: Math.max(0, +v.pax || 0), mozo: v.mozo, nota: v.nota.trim(), cliente: nm ? { ...(cur.cliente || {}), nombre: nm } : (cur.cliente && cur.cliente.tel ? { ...cur.cliente, nombre: '' } : null) }); }); });
+    $('#fxfav').onclick = () => { local.set('fxFav', !fxFavOn); render(); };
+    $('#fxhora').onclick = () => { local.set('fxHora', !fxHoraOn); render(); };
   }
-  { const f = $('.it.flash', el) || $('.it.open', el); if (f && (ordFlash || ordOpen)) f.scrollIntoView({ block: 'nearest' }); ordFlash = null; }
+  { const f = $('.it.flash, .fx-pi.flash, .fx-it.flash', el) || $('.it.open', el); if (f && (ordFlash || ordOpen)) f.scrollIntoView({ block: 'nearest' }); ordFlash = null; }
 }
 
 function sendKitchen(o) {
@@ -786,7 +884,7 @@ function cobrar(id, entregar) {
   const o0 = DB.get('orders', id);
   const bad0 = ordFalta(o0);
   if (bad0) { ordWant = bad0.id; toast(`Falta elegir las opciones de ${bad0.n}`, 1); let rid = null; try { rid = route.id && decodeURIComponent(route.id); } catch { }
-    if ((route.v === 'orden' && route.id === id) || (route.v === 'salon' && o0.tipo === 'mesa' && rid === o0.mesa)) { ordOpen = bad0.id; render(); } else go('orden', id); return; }
+    if ((route.v === 'orden' && route.id === id) || (route.v === 'salon' && o0.tipo === 'mesa' && rid === o0.mesa)) { if (route.v === 'salon') ordFlash = bad0.id; else ordOpen = bad0.id; render(); } else go('orden', id); return; }
   if (o0.items.some(i => !i.sent) && o0.tipo === 'mesa') sendKitchen(o0);
   const s = settings();
   const prev = (o0.pagos || []).length;
