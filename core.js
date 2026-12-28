@@ -153,7 +153,7 @@ const DEFAULT_SETTINGS = {
   envios: [{ zona: 'Cerca (hasta 10 cuadras)', precio: 1500 }, { zona: 'Lejos', precio: 2500 }],
   catGastos: ['Servicios', 'Alquiler', 'Sueldos', 'Limpieza', 'Mantenimiento', 'Impuestos', 'Publicidad', 'Otros'],
   propinas: [10, 15], arqueoCiego: false, kds: false, aclaraciones: ['Sin cebolla', 'Sin panceta', 'Sin salsa', 'Sin cheddar', 'Sin vegetales', 'Sin sal', 'Para llevar'], promos: [], fiscal: {},
-  tienda: { activa: true, retiro: true, delivery: true, mesa: true, minimo: 0, mensaje: '' }
+  tienda: { activa: true, retiro: true, delivery: true, mesa: true, minimo: 0, mensaje: '' }, extras: []
 };
 
 /* ───────── pedidos: cálculos ───────── */

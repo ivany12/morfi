@@ -5,6 +5,32 @@
 let zonaSel = 0, planEdit = false, moving = null, salonVista = null, arRot = null, lastSelT = null;
 // elegir una mesa = cambiar el pedido que se ve a la derecha (sin salir del plano); el primer toque agrega una entrada al historial, los siguientes la reemplazan
 const selMesa = m => { const h = '#salon/' + encodeURIComponent(m); if (route.v === 'salon' && route.id) location.replace(h); else location.hash = h; };
+// Mesas extra (la 6 y la 8): no existen hasta que se separa una de las dobles (1, 2, 3 o 19). Se guarda en settings.extras = [{ n, from }]
+const l3On = () => window.Local3D && Local3D.usable(settings().zonas) ? Local3D : null;
+const ghostN = n => { const L = l3On(); if (!L || !L.EXTRAS.includes(n)) return false; return !L.armedMap(settings(), DB.list('orders').filter(o => o.estado === 'abierta' && o.tipo === 'mesa'))[n]; };
+const pickMesa = m => ghostN(m) ? armExtra(m) : selMesa(m);
+function armExtra(want) {
+  const L = l3On(); if (!L) return;
+  const ab = DB.list('orders').filter(o => o.estado === 'abierta' && o.tipo === 'mesa'), armed = L.armedMap(settings(), ab);
+  const n = want && L.EXTRAS.includes(want) && !armed[want] ? want : L.EXTRAS.find(e => !armed[e]);
+  if (!n) return toast('Ya están armadas la ' + L.EXTRAS.join(' y la '), 1);
+  const srcs = L.SOURCES.filter(x => !Object.values(armed).includes(x)).sort((a, b) => ab.some(o => o.mesa === a) - ab.some(o => o.mesa === b));
+  if (!srcs.length) return toast('No queda ninguna mesa doble para separar', 1);
+  modal(`<h3>Armar la mesa ${esc(n)}</h3><p class="muted">Separás una de las mesas dobles: cada mitad queda como mesa aparte.</p>
+    <div class="xm-list" role="group" aria-label="Mesa doble a separar">${srcs.map(x => { const o = ab.find(a => a.mesa === x); return `<button type="button" class="xm-b${o ? ' busy' : ''}" data-src="${esc(x)}"><b>${esc(x)}</b><span>${o ? 'ocupada' : 'libre'}</span></button>`; }).join('')}</div>
+    <div class="btns"><button type="button" class="btn ghost" data-close>Cancelar</button></div>`, (m, close) => {
+    $$('[data-src]', m).forEach(b => b.onclick = () => {
+      const from = b.dataset.src; close();
+      DB.put('settings', { ...settings(), id: 'main', extras: (settings().extras || []).filter(e => e.n !== n).concat([{ n, from }]) });
+      toast(`Mesa ${n} armada (separada de la ${from})`); selMesa(n);
+    });
+  });
+}
+function joinExtra(n) {
+  const e = (settings().extras || []).find(x => x.n === n); if (!e) return;
+  DB.put('settings', { ...settings(), id: 'main', extras: settings().extras.filter(x => x.n !== n) });
+  toast(`Mesa ${n} juntada de nuevo con la ${e.from}`); go('salon');
+}
 const virtualMesa = (m, r) => ({ id: '', estado: 'abierta', tipo: 'mesa', canal: 'Salón', mesa: m, pax: r ? +r.pax || 0 : 0, mozo: ME.name, por: ME.name, items: [], pagos: [], creado: Date.now(), num: '', cliente: r && r.nombre ? { nombre: r.nombre, tel: r.tel || '' } : null, ...(r ? { resId: r.id } : {}) });
 const shade = (hex, f) => '#' + [1, 3, 5].map(i => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f))).toString(16).padStart(2, '0')).join('');
 // Dibuja el piso de la zona en isométrico, con mesas y sillas en su lugar real y una etiqueta flotante anclada a cada mesa.
@@ -114,6 +140,10 @@ VIEWFN.salon = el => {
     return r ? { st: 'res', r } : { st: 'free' };
   };
   const busyIn = zz => zonaTables(zz, zonas.indexOf(zz), zonas).filter(t => abiertas.some(o => o.mesa === t.n)).length;
+  // local real de Shivo's en 3D (si el plano tiene sus mesas); las mesas extra (6 y 8) solo existen si se separó una doble
+  const L3 = window.Local3D && Local3D.usable(zonas) ? Local3D : null;
+  const armed = L3 ? L3.armedMap(s, abiertas) : {};
+  const real3d = !!L3 && tables.some(t => L3.placed(t.n));
   let main = '';
   if (planEdit) {
     const cols = Math.max(1, z.cols || 0, ...tables.map(t => t.c + 1)) + 1, rows = Math.max(1, z.rows || 0, ...tables.map(t => t.r + 1)) + 1;
@@ -129,19 +159,26 @@ VIEWFN.salon = el => {
       main = `<div class="flat" style="--c:${cs.length};--r:${rs.length}">${tables.map(t => {
         const I = info(t);
         const sub = I.st === 'busy' || I.st === 'bill' ? `<span class="fw">${esc(I.o.mozo || I.o.por || '')}</span>${I.o.pax ? `<i class="fp" title="Personas">${I.o.pax}</i>` : ''}` : I.st === 'res' ? `<span class="fw">${esc(I.r.hora)}</span>` : '';
-        return `<button class="fm ${I.st}${t.shape === 'rd' ? ' rd' : ''}${t.size === 's' ? ' sm' : ''}${selT === t.n ? ' sel' : ''}" data-m="${esc(t.n)}" style="grid-row:${rs.indexOf(t.r) + 1};grid-column:${cs.indexOf(t.c) + 1}" aria-label="Mesa ${esc(t.n)}"><b>${esc(t.n)}</b>${sub}</button>`;
+        const gh = !!L3 && L3.EXTRAS.includes(t.n) && !armed[t.n];
+        return `<button class="fm ${I.st}${gh ? ' ghost' : ''}${t.shape === 'rd' ? ' rd' : ''}${t.size === 's' ? ' sm' : ''}${selT === t.n ? ' sel' : ''}" data-m="${esc(t.n)}" style="grid-row:${rs.indexOf(t.r) + 1};grid-column:${cs.indexOf(t.c) + 1}" aria-label="Mesa ${esc(t.n)}${gh ? ' (sin armar)' : ''}"><b>${esc(t.n)}</b>${gh ? '<span class="fw">＋ armar</span>' : sub}</button>`;
       }).join('')}</div>`;
     }
   } else if (vista === 'local') {
     if (!tables.length) main = empty('Esta zona no tiene mesas', can('stock') ? 'Tocá “Editar plano” para armarla.' : '');
-    else {
+    else if (real3d) {
+      // el local real en 3D (adentro y vereda en una sola escena)
+      const sc = Local3D.scene({ info, accent: s.color || '#f1bb00', selT, armed });
+      main = `<div class="ar real"><div class="ar-hud"><b>El local</b><span>${sc.n} mesas · ${sc.busy} ocupadas</span></div>
+        <div class="ar-wrap" style="aspect-ratio:${sc.vw.toFixed(1)}/${sc.vh.toFixed(1)};width:min(100%,calc((100vh - 232px) * ${(sc.vw / sc.vh).toFixed(4)}))">${sc.svg}${sc.labels}</div></div>
+        <div class="legend"><span><i class="lg free"></i>Libre</span><span><i class="lg busy"></i>Ocupada</span><span><i class="lg bill"></i>Pidió la cuenta</span><span><i class="lg res"></i>Reservada</span><span>Aro rojo: más de 45 min</span></div>`;
+    } else {
       const sc = arScene(z, tables, info, arRot, s.color || '#f1bb00', selT);
       main = `<div class="ar"><div class="ar-hud"><b>${esc(z.name)}</b><span>${tables.length} mesas · ${busyIn(z)} ocupadas</span></div><div class="ar-tools"><button id="rot">Girar vista</button></div>
         <div class="ar-wrap" style="aspect-ratio:${sc.vw.toFixed(1)}/${sc.vh.toFixed(1)};width:min(100%,calc((100vh - 232px) * ${(sc.vw / sc.vh).toFixed(4)}))">${sc.svg}${sc.labels}</div></div>
         <div class="legend"><span><i class="lg free"></i>Libre</span><span><i class="lg busy"></i>Ocupada</span><span><i class="lg bill"></i>Pidió la cuenta</span><span><i class="lg res"></i>Reservada</span><span>Aro rojo: más de 45 min</span></div>`;
     }
   } else {
-    const lst = zonas.flatMap((zz, zi) => zonaTables(zz, zi, zonas).map(t => ({ t, zn: zz.name, I: info(t) })))
+    const lst = zonas.flatMap((zz, zi) => zonaTables(zz, zi, zonas).filter(t => !(L3 && L3.EXTRAS.includes(t.n) && !armed[t.n])).map(t => ({ t, zn: zz.name, I: info(t) })))
       .sort((a, b) => (a.I.st === 'free') - (b.I.st === 'free') || String(a.t.n).localeCompare(String(b.t.n), 'es', { numeric: true }));
     const EST = { free: 'Libre', busy: 'Ocupada', bill: 'Pidió la cuenta', res: 'Reservada' };
     main = `<div class="tbl-wrap"><table class="tbl click vlist"><tr><th>Mesa</th><th>Zona</th><th>Estado</th><th class="hide-m">Mozo</th><th class="r hide-m">Pers.</th><th class="r">Tiempo</th><th class="r">Total</th></tr>
@@ -153,7 +190,7 @@ VIEWFN.salon = el => {
     const zoneTabs = `<div class="fx-zones">${zonas.map((zz, i) => `<button class="fx-z ${i === zonaSel ? 'on' : ''}" data-z="${i}">${esc(zz.name)}${badges(zz)}</button>`).join('')}</div>`;
     const vistas = `<div class="fx-vs">${[['flat', 'Plano'], ['local', '3D'], ['lista', 'Lista']].map(([k, l]) => `<button class="${k === vista ? 'on' : ''}" data-vista="${k}">${l}</button>`).join('')}</div>`;
     const gotoHtml = `<div class="fx-goto">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 16)}<input id="goto" placeholder="Ir a mesa" autocomplete="off" autocapitalize="characters" aria-label="Ir a mesa"></div>`;
-    const mapInner = `<div class="fx-zt">${vista === 'lista' ? '<span class="fx-zones"></span>' : zoneTabs}<div class="fx-zt-r">${vistas}${can('stock') ? '<button type="button" class="fx-cfg" id="pedit" title="Configurar salas y mesas" aria-label="Configurar salas y mesas">≡</button>' : ''}</div></div><div class="fx-plan" data-keep="map">${main}</div>`;
+    const mapInner = `<div class="fx-zt">${vista === 'lista' ? '<span class="fx-zones"></span>' : zoneTabs}<div class="fx-zt-r">${L3 ? '<button type="button" class="fx-xm" title="Armar una mesa más: separás una de las dobles" aria-label="Armar una mesa más">＋ Mesa</button>' : ''}${vistas}${can('stock') ? '<button type="button" class="fx-cfg" id="pedit" title="Configurar salas y mesas" aria-label="Configurar salas y mesas">≡</button>' : ''}</div></div><div class="fx-plan" data-keep="map">${main}</div>`;
     const bindAll = () => {
       $$('[data-z]', el).forEach(b => b.onclick = () => { zonaSel = +b.dataset.z; render(); });
       $$('[data-vista]', el).forEach(b => b.onclick = () => { salonVista = b.dataset.vista; local.set('salonVista', salonVista); render(); });
@@ -165,9 +202,10 @@ VIEWFN.salon = el => {
         const v = norm(g.value.trim()); if (!v) return;
         const t = allTables(s).find(n => norm(String(n)) === v);
         if (t == null) return toast('No existe la mesa ' + g.value.trim(), 1);
-        g.value = ''; selMesa(t);
+        g.value = ''; pickMesa(t);
       };
-      $$('[data-m]', el).forEach(b => b.onclick = () => selMesa(b.dataset.m));
+      $$('[data-m]', el).forEach(b => b.onclick = () => pickMesa(b.dataset.m));
+      $$('.fx-xm', el).forEach(b => b.onclick = () => armExtra());
     };
     if (selT == null) {
       el.innerHTML = `<div class="fx"><section class="fx-map">${mapInner}</section><aside class="fx-side">${gotoHtml}<div class="fx-none"><span>‹</span> Seleccioná una mesa</div></aside></div>`;
@@ -512,7 +550,7 @@ function orderUI(el, o, P) {
       <label><span>Cliente</span><input id="fcli" value="${esc(fxDraft.cli)}" maxlength="60" autocomplete="off"></label>
       <label><span>Camarero</span><select id="fmozo">${mozoOpts(fxDraft.mozo).map(n => `<option ${n === fxDraft.mozo ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <label><span>Comentario</span><textarea id="fnota" rows="2" maxlength="200">${esc(fxDraft.nota)}</textarea></label>
-      <button type="button" class="fx-open" id="fopen" ${+fxDraft.pax > 0 ? '' : 'disabled'}>Abrir mesa</button></form>`;
+      <button type="button" class="fx-open" id="fopen" ${+fxDraft.pax > 0 ? '' : 'disabled'}>Abrir mesa</button>${(settings().extras || []).find(x => x.n === P.mesa) ? `<button type="button" class="fx-join" id="fjoin">Juntar de nuevo con la mesa ${esc((settings().extras || []).find(x => x.n === P.mesa).from)}</button>` : ''}</form>`;
   const fxHead = `<div class="fx-head ${stCls}"><button type="button" class="fx-back only-narrow" id="back" aria-label="Volver a las mesas">‹ Mesas</button><b>MESA ${esc(P ? P.mesa : '')}</b></div>`;
   const fxSaleHtml = () => `<div class="fx-sale"><b>VENTA ${esc(o.num)}</b><span class="fx-sp"></span>
       <button type="button" class="fx-ib ${o.cuenta ? 'on' : ''}" id="cuenta" title="Precuenta: pedir la cuenta" aria-label="Precuenta">✓</button>
@@ -586,6 +624,7 @@ function orderUI(el, o, P) {
 
   if (PANEL && !o.id) { // mesa libre: solo el formulario de apertura (no queda ningún pedido hasta tocar «Abrir mesa»)
     P.bindMap();
+    $('#fjoin') && ($('#fjoin').onclick = () => joinExtra(P.mesa));
     const fp = $('#fpax'), fo = $('#fopen');
     const setPax = v => { v = Math.max(0, Math.min(99, Math.round(+v || 0))); fxDraft.pax = v || ''; fp.value = v || ''; fo.disabled = !(v > 0); };
     fp.oninput = () => { fp.value = fp.value.replace(/\D/g, '').slice(0, 3); fxDraft.pax = fp.value; fo.disabled = !(+fp.value > 0); };

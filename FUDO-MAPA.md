@@ -133,3 +133,15 @@ Fudo mirado de nuevo en solo lectura (no se tocó nada). Lo que se copió:
 - Sin implementar todavía: "+ Añadir venta" (varias ventas en una mesa), "Mover productos" y "Etiqueta de venta".
 - Mostrador y delivery siguen en pantalla completa (`#orden/<id>`) con el diseño anterior; falta pasarlos al mismo panel.
 - Pruebas: 20 scripts de punta a punta (t_mesa 85, t_sel 22, t_order 58, t_fudo 28, t_flow 22, etc.), todos en verde.
+
+## Salón: el 3D es el local real + mesas extra 6 y 8 (27/12 noche)
+- **Vista "3D"** del salón (ADENTRO + AFUERA) = maqueta en perspectiva del local de Tinogasta 3239, armada con la foto de la cámara de Ivan (`local3d.js`). Piso de tablones gris, pared derecha blanca con mural y banco, pared izquierda negra con neón "SHIVO'S" y azulejos cerca de la puerta, fondo amarillo, exhibidora/caja, heladera Coca, parlante, mostrador amarillo, sillas Tolix amarillas y negras. La vereda (mesas 9, 10, 11) está al frente, del otro lado de la vidriera.
+- Las medidas son aproximadas (Ivan: "las medidas no importan"). TAKE AWAY y cualquier zona que no tenga el local armado siguen con el 3D isométrico viejo (`arScene`).
+- Mesas libres = negras (como las reales). Ocupadas con color de estado: amarillo ocupada, azul cuenta pedida, gris azulado reservada; aro que pulsa si pasaron más de 45 min o pidieron la cuenta; se ven los comensales sentados.
+- **Mesas dobles**: 1, 2, 3 y 19 son dos mesas cuadradas juntas. La 4 es rectangular, la 5 cuadrada, la 7 chica.
+- **Mesa 6 y mesa 8 no existen hasta armarlas**: salen de separar una doble (1, 2, 3 o 19). Botón **＋ Mesa** (barra de zonas, arriba del plano/3D) → elegir de cuál doble sacarla → queda armada y abre su formulario. Se guarda en `settings.extras = [{ n, from }]`.
+  - En el plano plano las que no están armadas se ven fantasma (guiones, "＋ armar"); tocarlas o escribir "8" en "Ir a mesa" pide de cuál doble sacarla.
+  - Una venta abierta en una extra que no está armada la dibuja igual (se arma sola para mostrarla).
+  - En la mesa libre aparece **"Juntar de nuevo con la mesa X"** para deshacer la separación.
+  - La Lista no muestra las no armadas.
+- Pendiente: ver con Ivan qué detalles de la maqueta no coinciden con el local real.

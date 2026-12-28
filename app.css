@@ -763,3 +763,17 @@ tr.grp-h td{background:var(--bg3);padding:6px 12px;font-size:12px;text-transform
   .fxm-b nav{flex-direction:row;overflow-x:auto;overflow-y:hidden}
   .fxm-h input{max-width:none}
 }
+
+/* mesas extra (6 y 8): se arman separando una mesa doble */
+.fm.ghost{background:repeating-linear-gradient(45deg,transparent 0 7px,rgba(0,0,0,.045) 7px 14px);border:2px dashed #b3b3b3;color:#7b7b7b;box-shadow:none;text-shadow:none}
+.fm.ghost .fw{font-size:11px;font-weight:700;opacity:1;letter-spacing:.02em}
+[data-theme=dark] .fm.ghost{border-color:#555;color:#9a9a9a}
+.fx-xm{border:1px solid rgba(255,255,255,.45);background:transparent;color:#fff;border-radius:3px;padding:7px 12px;font:700 12px var(--font);cursor:pointer;white-space:nowrap}
+.fx-xm:hover{background:rgba(255,255,255,.16)}
+.xm-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:10px;margin:14px 0 6px}
+.xm-b{display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 8px;border:2px solid #38ae93;background:#79df9d;color:#fff;border-radius:4px;cursor:pointer;font-family:var(--font);text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.xm-b b{font-size:30px;font-weight:400;line-height:1}.xm-b span{font-size:12px;font-weight:700}
+.xm-b.busy{background:#f15d64;border-color:#cc3333}
+.xm-b:active{transform:scale(.97)}
+.fx-join{margin-top:10px;width:100%;border:1px solid #bbb;background:transparent;color:#555;border-radius:3px;padding:11px;font:700 13px var(--font);cursor:pointer}
+.fx-join:hover{background:rgba(0,0,0,.05)}

@@ -1,0 +1,296 @@
+/* Morfi · local3d — el local de Shivo's en 3D (perspectiva, mirando desde la calle), con sus paredes, muebles y mesas reales.
+   Las medidas son aproximadas: salen de una foto de la cámara del local (27/12/2026) y se retocan en las constantes de abajo.
+   Mesas 1, 2, 3 y 19 = dos mesas cuadradas juntas. La 6 y la 8 no existen hasta que se separa una doble (settings.extras). */
+'use strict';
+(() => {
+  const W = 4.4, L = 6.0, H = 2.75, VER = 1.7, TH = .74, F = 1000;      // ancho, largo, alto, vereda (m), alto de mesa, foco
+  const DOOR = [1.9, 2.8];
+  const EXTRAS = ['6', '8'], SOURCES = ['1', '2', '3', '19'];
+  const SQ = .7, GAP = .14;
+  const DBL = { '1': ['R', 1.0], '2': ['R', 2.85], '3': ['R', 4.5], '19': ['L', 2.3] };   // [pared, dónde empieza (m desde la puerta)]
+  const VER_X = { '9': .75, '10': 3.25, '11': 4.15 };
+  const YEL = '#f1bb00', BLK = '#222225';
+  let CAM;
+  const mkCam = (p, t) => {
+    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const nrm = v => { const m = Math.hypot(...v); return v.map(x => x / m); };
+    const f = nrm(sub(t, p)), r = nrm(cross(f, [0, 0, 1])), u = cross(r, f);
+    CAM = { p, f, r, u, dot, sub };
+  };
+  mkCam([2.9, -3.3, 5.2], [2.1, 3.3, 0]);
+  const sh = (hex, k) => '#' + [1, 3, 5].map(i => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k))).toString(16).padStart(2, '0')).join('');
+  const cols = c => typeof c === 'string' ? { t: c, f: sh(c, .76), l: sh(c, .6), r: sh(c, .66), b: sh(c, .5) } : c;
+  const rnd = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+  // qué mesas están armadas: { extra: origen }. Las que tienen una venta abierta se arman solas si falta (solo para dibujar)
+  function armedMap(s, abiertas) {
+    const m = {}; (s.extras || []).forEach(e => { if (e && e.n && SOURCES.includes(e.from) && !Object.values(m).includes(e.from)) m[e.n] = e.from; });
+    EXTRAS.forEach(n => {
+      if (m[n] || !(abiertas || []).some(o => o.mesa === n)) return;
+      const f = SOURCES.find(x => !Object.values(m).includes(x)); if (f) m[n] = f;
+    });
+    return m;
+  }
+  const placed = n => !!DBL[n] || ['4', '5', '7'].includes(n) || !!VER_X[n] || EXTRAS.includes(n);
+  const usable = zonas => zonas.some(z => Array.isArray(z.tables) && z.tables.filter(t => placed(t.n)).length >= 5);
+
+  function scene({ info, accent, selT, armed }) {
+    const P = (x, y, z = 0) => {
+      const rel = [x - CAM.p[0], y - CAM.p[1], z - CAM.p[2]], d = CAM.dot(rel, CAM.f);
+      return [F * CAM.dot(rel, CAM.r) / d, -F * CAM.dot(rel, CAM.u) / d, d];
+    };
+    const pt = (x, y, z) => { const q = P(x, y, z); return q[0].toFixed(1) + ',' + q[1].toFixed(1); };
+    const dist = (x, y, z) => Math.hypot(x - CAM.p[0], y - CAM.p[1], z - CAM.p[2]);
+    const px = (m, x, y, z) => Math.max(.7, m * F / P(x, y, z)[2]);                       // metros -> píxeles a esa distancia
+    const poly = (pts, fill, extra = '') => `<polygon points="${pts.map(p => pt(...p)).join(' ')}" fill="${fill}"${extra}/>`;
+    const line = (a, b, stroke, w, extra = '') => `<line x1="${P(...a)[0].toFixed(1)}" y1="${P(...a)[1].toFixed(1)}" x2="${P(...b)[0].toFixed(1)}" y2="${P(...b)[1].toFixed(1)}" stroke="${stroke}" stroke-width="${px(w, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2).toFixed(2)}" stroke-linecap="round"${extra}/>`;
+    const box = (x0, y0, z0, x1, y1, z1, c, topX = '') => {
+      const k = cols(c), cp = CAM.p; let s = '';
+      if (cp[0] < x0) s += poly([[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]], k.l);
+      if (cp[0] > x1) s += poly([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], k.r);
+      if (cp[1] < y0) s += poly([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], k.f);
+      if (cp[1] > y1) s += poly([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], k.b);
+      if (cp[2] > z1) s += poly([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], k.t, topX);
+      return s;
+    };
+    const decal = (o, eu, ev, w, h, inner) => {
+      const a = P(...o), b = P(o[0] + eu[0], o[1] + eu[1], o[2] + eu[2]), c = P(o[0] + ev[0], o[1] + ev[1], o[2] + ev[2]);
+      const m = [(b[0] - a[0]) / w, (b[1] - a[1]) / w, (c[0] - a[0]) / h, (c[1] - a[1]) / h, a[0], a[1]];
+      return `<g transform="matrix(${m.map(v => v.toFixed(5)).join(' ')})">${inner}</g>`;
+    };
+    const objs = [], over = [], ver = [], labels = [];
+    const add = (list, c, svg) => list.push({ k: dist(...c), svg });
+    const PAL = { free: '#1c1c1f', busy: accent, bill: '#428df1', res: '#a9bad2' };
+
+    /* ───── calle y vereda ───── */
+    let ground = poly([[-.7, -VER - .25, 0], [W + .7, -VER - .25, 0], [W + .7, 0, 0], [-.7, 0, 0]], '#5d5d5a');
+    let g = '';
+    for (let x = -.7; x <= W + .71; x += .4) g += `M${pt(x, -VER - .25, 0)}L${pt(x, 0, 0)}`;
+    for (let y = -VER - .25; y <= .01; y += .4) g += `M${pt(-.7, y, 0)}L${pt(W + .7, y, 0)}`;
+    ground += `<path d="${g}" stroke="rgba(255,255,255,.07)" stroke-width="1" fill="none"/>`;
+    ground += poly([[-.7, -VER - .25, 0], [W + .7, -VER - .25, 0], [W + .7, -VER - .25, -.16], [-.7, -VER - .25, -.16]], '#3b3b39');
+    ground += poly([[-.7, -VER - .25, 0], [W + .7, -VER - .25, 0], [W + .7, -VER - .12, 0], [-.7, -VER - .12, 0]], '#8c8c87');
+
+    /* ───── piso del salón: tablones símil madera gris ───── */
+    let floor = '';
+    const pl = .2, np = Math.ceil(W / pl);
+    for (let i = 0; i < np; i++) {
+      const a = i * pl, b = Math.min(W, a + pl), tone = .86 + rnd(i) * .2;
+      floor += poly([[a, 0, 0], [b, 0, 0], [b, L, 0], [a, L, 0]], sh('#8d8a86', tone), ` stroke="rgba(0,0,0,.13)" stroke-width=".7"`);
+    }
+    // juntas transversales
+    let jn = '';
+    for (let i = 0; i < np; i++) { const y = ((i * 1.37) % 1.9) + .5; for (let yy = y; yy < L; yy += 1.9) jn += `M${pt(i * pl, yy, 0)}L${pt(Math.min(W, (i + 1) * pl), yy, 0)}`; }
+    floor += `<path d="${jn}" stroke="rgba(0,0,0,.12)" stroke-width=".7" fill="none"/>`;
+    // zona de cocina (detrás del mostrador): piso más oscuro
+    floor += poly([[0, 4.95, 0], [2.15, 4.95, 0], [2.15, L, 0], [0, L, 0]], 'rgba(20,20,22,.45)');
+
+    /* ───── paredes ───── */
+    const WT = .16, cap = '#cfd2d4';
+    let walls = '';
+    // derecha (mural): cara interna blanca
+    walls += box(W, 0, 0, W + WT, L, H, { t: cap, f: '#d5d8da', l: '#eceff1', r: '#cfd2d4', b: '#cfd2d4' });
+    // izquierda: azulejos / pared negra con el neón / pared amarilla
+    const LW = [[0, 2.2, '#9db0ab'], [2.2, 3.95, '#141416'], [3.95, L, '#d7a900']];
+    LW.forEach(([a, b, c]) => { walls += box(-WT, a, 0, 0, b, H, { t: cap, f: '#2a2a2c', l: sh(c, .5), r: c, b: sh(c, .6) }); });
+    // fondo: cocina (azulejo negro), heladera, azulejo blanco
+    const BW = [[0, 2.15, '#18181b'], [2.15, 2.9, '#e8eaeb'], [2.9, W, '#e8eaeb']];
+    BW.forEach(([a, b, c]) => { walls += box(a, L, 0, b, L + WT, H, { t: cap, f: c, l: sh(c, .8), r: sh(c, .8), b: sh(c, .6) }); });
+    // azulejos grandes (60×60) de la pared izquierda, cerca de la puerta
+    const TC = ['#9db6ad', '#8ea5bb', '#b8c4c2', '#a9bfb3', '#8aa1b4'];
+    for (let j = 0; j < 4; j++) for (let k = 0; k < 5; k++) {
+      const y0 = j * .6, y1 = Math.min(2.2, y0 + .6), z0 = k * .6, z1 = Math.min(H, z0 + .6);
+      walls += poly([[0, y0, z0], [0, y1, z0], [0, y1, z1], [0, y0, z1]], TC[Math.floor(rnd(j * 7 + k * 3) * TC.length)], ` stroke="#0d0d0f" stroke-width="${px(.012, 0, (y0 + y1) / 2, (z0 + z1) / 2).toFixed(2)}"`);
+    }
+    // azulejo tipo subte: negro en la cocina, blanco a la derecha
+    let sub = '';
+    for (let z = .95; z < 2.05; z += .1) { sub += line([0, L, z], [2.15, L, z], 'rgba(255,255,255,.14)', .006); sub += line([2.9, L, z], [W, L, z], 'rgba(0,0,0,.13)', .006); }
+    walls += sub;
+    // estante con vasos y repisa negra
+    walls += box(.2, L - .22, 1.55, 2.0, L, 1.6, '#2c2c2f');
+    for (let i = 0; i < 9; i++) walls += box(.3 + i * .19, L - .17, 1.6, .38 + i * .19, L - .09, 1.74, '#8fa0aa');
+    walls += box(3.15, L - .3, 1.05, W, L, 1.1, '#1c1c1f');
+    // cartel de neón SHIVO'S en la pared negra
+    const neon = `<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <g stroke="#fff" stroke-width="9" opacity=".22"><path d="M16,66 C16,26 58,8 100,8 C142,8 184,26 184,66"/><path d="M16,98 C16,124 58,134 100,134 C142,134 184,124 184,98"/></g>
+        <path d="M16,66 C16,26 58,8 100,8 C142,8 184,26 184,66" stroke="#fff" stroke-width="3.2"/>
+        <path d="M18,66 q8,9 16,0 q8,9 16,0 q8,9 16,0" stroke="#7dffa0" stroke-width="2.6"/>
+        <path d="M16,98 C16,124 58,134 100,134 C142,134 184,124 184,98" stroke="#fff" stroke-width="3.2"/>
+        <path d="M52,92 q12,-14 24,0 t24,0 t24,0 t24,0" stroke="#ff3d5e" stroke-width="3.2"/>
+        <text x="100" y="78" text-anchor="middle" transform="rotate(-9 100 70)" font-family="HV,Impact,sans-serif" font-size="30" fill="#fff" stroke="#fff" stroke-width=".5" style="letter-spacing:1px">SHIVO'S</text></g>`;
+    walls += decal([0, 2.35, 2.45], [0, 1.55, 0], [0, 0, -1.15], 200, 142, neon);
+    // mural en carbonilla (pared derecha)
+    let mu = '<ellipse cx="150" cy="150" rx="60" ry="78" fill="#9aa0a6" opacity=".22"/>';
+    for (let i = 0; i < 34; i++) { const a = rnd(i + 3) * Math.PI * 2, r1 = 28 + rnd(i) * 34, r2 = 70 + rnd(i + 9) * 70; mu += `<path d="M${150 + Math.cos(a) * r1},${140 + Math.sin(a) * r1 * 1.2} q${Math.cos(a + .6) * r2 * .5},${Math.sin(a + .6) * r2 * .5} ${Math.cos(a) * r2},${Math.sin(a) * r2 * 1.1}" stroke="#4d5157" stroke-width="${1.2 + rnd(i + 20) * 3}" fill="none" opacity="${.18 + rnd(i + 40) * .32}" stroke-linecap="round"/>`; }
+    mu += '<path d="M130,150 q10,-8 20,0 M160,150 q10,-8 20,0 M152,160 q-2,14 4,16 M135,190 q16,10 32,0" stroke="#3d4147" stroke-width="3" fill="none" opacity=".5" stroke-linecap="round"/>';
+    walls += decal([W, 5.0, 2.55], [0, -2.6, 0], [0, 0, -1.7], 300, 195, mu);
+    // zócalos
+    walls += box(W - .02, 0, 0, W, L, .1, '#c9cdd0');
+
+    /* ───── muebles fijos ───── */
+    // mostrador de la caja con exhibidora (frente negro con luces)
+    {
+      const x0 = .3, x1 = 1.9, y0 = 4.2, y1 = 4.95, z1 = 1.05;
+      let s = box(x0, y0, 0, x1, y1, z1, { t: '#1f1f22', f: '#0f0f11', l: '#0a0a0b', r: '#0a0a0b', b: '#0a0a0b' });
+      for (let z = .14; z < z1 - .05; z += .13) s += line([x0 + .04, y0, z], [x1 - .04, y0, z], 'rgba(255,255,255,.09)', .018);
+      s += `<polyline points="${[[x0, y0, 0], [x0, y0, z1], [x1, y0, z1], [x1, y0, 0]].map(p => pt(...p)).join(' ')}" fill="none" stroke="#d6ffe0" stroke-width="${px(.028, 1, y0, .6).toFixed(2)}" stroke-linejoin="round" opacity=".9"/>`;
+      s += box(.45, 4.45, z1, 1.0, 4.5, z1 + .3, '#101012') + box(.5, 4.35, z1, .9, 4.65, z1 + .02, '#2a2a2c');   // monitor
+      s += box(1.15, 4.4, z1, 1.4, 4.7, z1 + .11, '#d9dcdf') + box(1.5, 4.45, z1, 1.64, 4.6, z1 + .28, '#0d0d0e') + box(.3, 4.6, z1, .42, 4.78, z1 + .3, '#0d0d0e');
+      add(objs, [1.1, 4.6, .5], `<g class="ar-fix">${s}</g>`);
+      add(objs, [1.1, 4.2, 0], poly([[x0 - .05, y0 - .05, 0], [x1 + .05, y0 - .05, 0], [x1 + .05, y1 + .05, 0], [x0 - .05, y1 + .05, 0]], 'rgba(0,0,0,.3)'));
+      // lámpara colgante
+      const lx = .75, ly = 4.1;
+      add(objs, [lx, ly, 2.0], line([lx, ly, H], [lx, ly, 2.05], '#111', .012) + box(lx - .09, ly - .09, 1.84, lx + .09, ly + .09, 2.05, '#1a1a1c') + `<circle cx="${P(lx, ly, 1.9)[0].toFixed(1)}" cy="${P(lx, ly, 1.9)[1].toFixed(1)}" r="${px(.05, lx, ly, 1.9).toFixed(1)}" fill="#ffe9a0"/>`);
+    }
+    // cocina (simplificada): mesada de acero contra el fondo con plancha
+    add(objs, [1.1, 5.8, .5], box(.2, 5.55, 0, 2.05, L, .92, { t: '#c3c8cc', f: '#9ba1a6', l: '#80868b', r: '#80868b', b: '#80868b' }) + box(.55, 5.65, .92, 1.45, 5.95, 1.0, '#2b2d30') + box(1.6, 5.7, .92, 1.9, 5.9, 1.2, '#a9aeb2'));
+    // heladera de Coca-Cola
+    {
+      const x0 = 2.2, x1 = 2.85, y0 = L - .62, z1 = 1.95;
+      let s = box(x0, y0, 0, x1, L, z1, { t: '#d11a22', f: '#c4161d', l: '#8e1016', r: '#8e1016', b: '#8e1016' });
+      s += poly([[x0 + .05, y0, .18], [x1 - .05, y0, .18], [x1 - .05, y0, z1 - .16], [x0 + .05, y0, z1 - .16]], '#cfe3ee');
+      for (let z = .5; z < 1.7; z += .36) { s += line([x0 + .05, y0, z], [x1 - .05, y0, z], 'rgba(0,0,0,.35)', .012); for (let x = x0 + .1; x < x1 - .06; x += .075) s += line([x, y0, z + .02], [x, y0, z + .2], rnd(x * 40 + z * 9) > .5 ? '#7a1113' : '#1d1d1d', .045); }
+      add(objs, [(x0 + x1) / 2, L - .3, 1], s);
+    }
+    // parlante (contra la pared derecha, junto a la puerta)
+    {
+      const x0 = 3.72, x1 = W - .08, y0 = .02, y1 = .66, z1 = 1.0;
+      let s = box(x0, y0, 0, x1, y1, z1, { t: '#17171a', f: '#0e0e10', l: '#0a0a0b', r: '#0a0a0b', b: '#0a0a0b' });
+      const hx = (a, b) => [[x0 + (x1 - x0) * a, y0 + (y1 - y0) * .22, z1], [x0 + (x1 - x0) * b, y0 + (y1 - y0) * .22, z1], [x0 + (x1 - x0) * b, y0 + (y1 - y0) * .46, z1], [x0 + (x1 - x0) * a, y0 + (y1 - y0) * .46, z1]];
+      s += poly(hx(.2, .8), '#050506', ' stroke="#4a4a50" stroke-width="1.2"');
+      s += poly(hx(.2, .8).map(p => [p[0], p[1] + (y1 - y0) * .32, p[2]]), '#050506', ' stroke="#4a4a50" stroke-width="1.2"');
+      add(objs, [(x0 + x1) / 2, .35, .5], s);
+    }
+    // mostrador amarillo de la entrada
+    add(objs, [.5, .35, .5], box(0, .1, 0, .95, .62, .95, { t: '#e6b500', f: '#c69a00', l: '#a98300', r: '#a98300', b: '#a98300' }) + box(.15, .2, .95, .55, .5, 1.04, '#d9dcdf'));
+
+    /* ───── mesas ───── */
+    const bench = (x0, x1, y0, y1) => {
+      let s = box(x0, y0, .38, x1, y1, .45, '#1b1b1e');
+      for (let i = 1; i < 4; i++) s += line([x0 + (x1 - x0) * i / 4, y0, .451], [x0 + (x1 - x0) * i / 4, y1, .451], 'rgba(255,255,255,.1)', .008);
+      for (const [x, y] of [[x0 + .04, y0 + .04], [x1 - .04, y0 + .04], [x0 + .04, y1 - .04], [x1 - .04, y1 - .04]]) s += line([x, y, 0], [x, y, .38], '#0b0b0c', .035);
+      return s;
+    };
+    const person = (x, y, col, z = .45) => {
+      const [sx, sy, d] = P(x, y, z + .27), [hx, hy] = P(x, y, z + .66), k = F / d;
+      return `<g stroke="rgba(0,0,0,.5)" stroke-width=".9"><ellipse cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" rx="${(.17 * k).toFixed(1)}" ry="${(.26 * k).toFixed(1)}" fill="${sh(col, .85)}"/><circle cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" r="${(.095 * k).toFixed(1)}" fill="${col}"/></g>`;
+    };
+    const chair = (x, y, d, col, lit) => {
+      const s = .2, k = cols(col);
+      let legs = '';
+      for (const [ox, oy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) legs += line([x + ox * .165, y + oy * .165, 0], [x + ox * .165, y + oy * .165, .42], sh(col, .5), .028);
+      const seat = box(x - s, y - s, .42, x + s, y + s, .465, { t: sh(col, 1.15), f: sh(col, .85), l: sh(col, .65), r: sh(col, .7), b: sh(col, .55) });
+      const bx = d[0] ? x - d[0] * (s - .015) : x, by = d[1] ? y - d[1] * (s - .015) : y;
+      const back = d[0] ? box(bx - .015, y - s, .465, bx + .015, y + s, .88, k) : box(x - s, by - .015, .465, x + s, by + .015, .88, k);
+      const who = lit ? person(x, y, lit) : '';
+      const backFirst = dist(bx, by, .7) > dist(x, y, .45);
+      return `<g stroke="rgba(0,0,0,.35)" stroke-width=".6" stroke-linejoin="round">${legs}${backFirst ? back + seat + who : seat + who + back}</g>`;
+    };
+    const tableTop = (m, I, hot, lens = 1) => {
+      const c = PAL[I.st], free = I.st === 'free';
+      let s = box(m.x0, m.y0, TH - .045, m.x1, m.y1, TH, { t: c, f: free ? '#0b0b0c' : sh(c, .7), l: free ? '#0b0b0c' : sh(c, .55), r: free ? '#0b0b0c' : sh(c, .6), b: '#0b0b0c' }, ` class="tp"${free ? ' stroke="#55555b" stroke-width=".9"' : ''}`);
+      if (lens > 1) for (let i = 1; i < lens; i++) { const yy = m.y0 + (m.y1 - m.y0) * i / lens; s += line([m.x0, yy, TH + .001], [m.x1, yy, TH + .001], free ? 'rgba(255,255,255,.2)' : 'rgba(0,0,0,.35)', .008); }
+      if (hot) s += poly([[m.x0, m.y0, TH + .002], [m.x1, m.y0, TH + .002], [m.x1, m.y1, TH + .002], [m.x0, m.y1, TH + .002]], 'none', ` stroke="#ffd400" stroke-width="3" stroke-linejoin="round"`);
+      return s;
+    };
+    const legsOf = (m, long) => {
+      let s = '';
+      const xs = [m.x0 + .05, m.x1 - .05], ys = [m.y0 + .05, m.y1 - .05];
+      xs.forEach(x => ys.forEach(y => s += line([x, y, 0], [x, y, TH - .045], '#0b0b0c', .035)));
+      return s;
+    };
+    const tables = [];   // para las etiquetas y la lista de dibujados
+    const putTable = (n, m, seats, extra = {}) => {
+      const I = info({ n }), sentados = I.o ? (I.o.pax || 1) : 0, hot = selT != null && selT === n;
+      const late = I.st === 'bill' || (I.st === 'busy' && I.m > 45), cx = (m.x0 + m.x1) / 2, cy = (m.y0 + m.y1) / 2;
+      const lit = PAL[I.st] === '#1c1c1f' ? null : (I.st === 'res' ? null : PAL[I.st]);
+      // sombra y aro en el piso
+      let fl = poly([[m.x0 - .03, m.y0 + .02, 0], [m.x1 + .06, m.y0 + .02, 0], [m.x1 + .06, m.y1 + .06, 0], [m.x0 - .03, m.y1 + .06, 0]], 'rgba(0,0,0,.3)');
+      if (late) fl += poly([[m.x0 - .3, m.y0 - .3, 0], [m.x1 + .3, m.y0 - .3, 0], [m.x1 + .3, m.y1 + .3, 0], [m.x0 - .3, m.y1 + .3, 0]], 'none', ` class="ar-pulse" stroke="${I.st === 'bill' ? '#428df1' : '#ff4d3d'}" stroke-width="2.5" stroke-linejoin="round"`);
+      add(objs, [cx, cy, 0], fl);
+      // sillas (la ocupación prende las primeras)
+      seats.forEach((st, i) => {
+        if (st.bench) { if (i < sentados) add(objs, [st.x, st.y, .6], person(st.x, st.y, lit || '#ccc', .45)); return; }
+        add(objs, [st.x, st.y, .5], chair(st.x, st.y, st.d, st.c, i < sentados && lit ? lit : null));
+      });
+      add(objs, [cx, cy, TH], `<g class="ar-t" data-m="${n}" stroke="rgba(0,0,0,.4)" stroke-width=".6" stroke-linejoin="round">${legsOf(m)}${tableTop(m, I, hot, extra.lens || 1)}</g>`);
+      tables.push({ n, I, ax: cx, ay: cy, late });
+    };
+
+    // dobles (1, 2, 3 contra la pared derecha con banco; 19 contra la izquierda)
+    Object.entries(DBL).forEach(([n, [side, y0]]) => {
+      const ex = Object.keys(armed).find(e => armed[e] === n) || null, R = side === 'R';
+      const x0 = R ? W - 1.0 : .12, x1 = x0 + SQ, split = !!ex;
+      const A = { x0, x1, y0, y1: y0 + SQ }, B = split ? { x0, x1, y0: y0 + SQ + GAP, y1: y0 + 2 * SQ + GAP } : null, J = split ? null : { x0, x1, y0, y1: y0 + 2 * SQ };
+      const ac = R ? x0 - .3 : x1 + .3, d = R ? [1, 0] : [-1, 0];
+      const yA = y0 + SQ / 2, yB = (split ? B.y0 : y0 + SQ) + SQ / 2, endA = y0 - .27, endB = (split ? B.y1 : J.y1) + .27;
+      const sA = [{ x: ac, y: yA, d, c: R ? YEL : BLK }];
+      const sB = [{ x: ac, y: yB, d, c: R ? BLK : YEL }];
+      if (!R) { sA.push({ x: (x0 + x1) / 2, y: endA, d: [0, 1], c: BLK }); sB.push({ x: (x0 + x1) / 2, y: endB, d: [0, -1], c: YEL }); }
+      const bn = R ? [{ x: W - .24, y: yA, bench: 1 }, { x: W - .24, y: yB, bench: 1 }] : [];
+      if (R) { if (split) { add(objs, [W - .2, y0 + SQ / 2, .3], bench(W - .4, W - .04, y0 - .05, A.y1 + .05)); add(objs, [W - .2, B.y0 + SQ / 2, .3], bench(W - .4, W - .04, B.y0 - .05, B.y1 + .05)); } else add(objs, [W - .2, y0 + SQ, .3], bench(W - .4, W - .04, y0 - .05, J.y1 + .05)); }
+      const seatsA = sA.concat(bn.slice(0, 1)), seatsB = sB.concat(bn.slice(1));
+      if (split) { putTable(n, A, seatsA); putTable(ex, B, seatsB); }
+      else {
+        // doble junta: la ocupación recorre las sillas y después el banco
+        const all = sA.slice(0, 1).concat(sB.slice(0, 1), sA.slice(1), sB.slice(1), bn, R ? [{ x: W - .24, y: y0 + SQ, bench: 1 }] : []);
+        putTable(n, J, all, { lens: 2 });
+      }
+    });
+    // mesa 4 (rectangular, con banco del lado de la mesa 7)
+    add(objs, [1.0, 1.55, .3], bench(.78, 1.12, .85, 2.25));
+    putTable('4', { x0: 1.15, x1: 1.85, y0: .95, y1: 2.2 }, [{ x: 2.1, y: 1.3, d: [-1, 0], c: BLK }, { x: 2.1, y: 1.85, d: [-1, 0], c: BLK }, { x: .95, y: 1.3, bench: 1 }, { x: .95, y: 1.85, bench: 1 }]);
+    // mesa 7 (chica, contra los azulejos)
+    putTable('7', { x0: .12, x1: .72, y0: 1.15, y1: 1.95 }, [{ x: .42, y: .85, d: [0, 1], c: BLK }, { x: .42, y: 2.25, d: [0, -1], c: BLK }]);
+    // mesa 5 (cuadrada, frente a la exhibidora)
+    putTable('5', { x0: 1.45, x1: 2.15, y0: 3.05, y1: 3.75 }, [{ x: 1.8, y: 4.0, d: [0, -1], c: YEL }, { x: 1.8, y: 2.8, d: [0, 1], c: BLK }]);
+
+    /* ───── frente: zócalo, vidriera y puerta ───── */
+    {
+      let s = box(-WT, -WT, 0, DOOR[0], 0, .35, '#2a2a2d') + box(DOOR[1], -WT, 0, W + WT, 0, .35, '#2a2a2d');
+      const glass = (a, b) => poly([[a, 0, .35], [b, 0, .35], [b, 0, H - .22], [a, 0, H - .22]], 'rgba(176,218,255,.08)', ' stroke="rgba(190,225,255,.35)" stroke-width=".8"');
+      s += glass(0, DOOR[0]) + glass(DOOR[1], W);
+      const mull = x => line([x, 0, .35], [x, 0, H - .22], 'rgba(24,24,28,.55)', .03);
+      [0, .95, DOOR[0], DOOR[1], 3.6, W].forEach(x => s += mull(x));
+      s += line([0, 0, H - .22], [W, 0, H - .22], 'rgba(24,24,28,.4)', .03);
+      s += poly([[DOOR[0] + .04, 0, .02], [DOOR[1] - .04, 0, .02], [DOOR[1] - .04, 0, H - .26], [DOOR[0] + .04, 0, H - .26]], 'rgba(176,218,255,.12)', ' stroke="#2c2c30" stroke-width="2"');
+      s += line([DOOR[1] - .14, 0, .9], [DOOR[1] - .14, 0, 1.45], '#d6d9dc', .03);
+      over.push({ k: 0, svg: s });
+    }
+    // vereda: 3 mesas chicas iguales a la 7, con 2 sillas cada una
+    Object.entries(VER_X).forEach(([n, cx]) => {
+      const m = { x0: cx - .4, x1: cx + .4, y0: -1.3, y1: -.7 };
+      const I = info({ n }), sentados = I.o ? (I.o.pax || 1) : 0, hot = selT != null && selT === n, late = I.st === 'bill' || (I.st === 'busy' && I.m > 45);
+      const lit = I.st === 'free' || I.st === 'res' ? null : PAL[I.st], cy = -1.0;
+      let fl = poly([[m.x0 - .03, m.y0 + .02, 0], [m.x1 + .06, m.y0 + .02, 0], [m.x1 + .06, m.y1 + .06, 0], [m.x0 - .03, m.y1 + .06, 0]], 'rgba(0,0,0,.3)');
+      if (late) fl += poly([[m.x0 - .3, m.y0 - .45, 0], [m.x1 + .3, m.y0 - .45, 0], [m.x1 + .3, m.y1 + .45, 0], [m.x0 - .3, m.y1 + .45, 0]], 'none', ` class="ar-pulse" stroke="${I.st === 'bill' ? '#428df1' : '#ff4d3d'}" stroke-width="2.5" stroke-linejoin="round"`);
+      add(ver, [cx, cy, 0], fl);
+      [{ x: cx, y: -.42, d: [0, -1] }, { x: cx, y: -1.58, d: [0, 1] }].forEach((st, i) => add(ver, [st.x, st.y, .5], chair(st.x, st.y, st.d, BLK, i < sentados && lit ? lit : null)));
+      add(ver, [cx, cy, TH], `<g class="ar-t" data-m="${n}" stroke="rgba(0,0,0,.4)" stroke-width=".6" stroke-linejoin="round">${legsOf(m)}${tableTop(m, I, hot)}</g>`);
+      tables.push({ n, I, ax: cx, ay: cy, late });
+    });
+
+    /* ───── armado final ───── */
+    objs.sort((a, b) => b.k - a.k); ver.sort((a, b) => b.k - a.k);
+    const corners = [[-.7, -VER - .25, 0], [W + .7, -VER - .25, -.16], [-WT, L + WT, H], [W + WT, L + WT, H], [-WT, 0, H], [W + WT, 0, H], [-.7, 0, 0], [W + .7, 0, 0]];
+    const xs = [], ys = [];
+    corners.forEach(c => { const q = P(...c); xs.push(q[0]); ys.push(q[1]); });
+    // etiquetas y líneas guía
+    let leaders = '', lbls = '';
+    const anchors = tables.map(t => ({ t, a: P(t.ax, t.ay, TH + .5 + (t.I.st === 'free' ? 0 : .35)), b: P(t.ax, t.ay, TH) }));
+    anchors.forEach(({ a }) => { xs.push(a[0] - 46, a[0] + 46); ys.push(a[1] - 34); });
+    const vx = Math.min(...xs) - 14, vy = Math.min(...ys) - 40, vw = Math.max(...xs) + 14 - vx, vh = Math.max(...ys) + 16 - vy;
+    const ordered = anchors.slice().sort((p, q) => q.a[2] - p.a[2]);
+    ordered.forEach(({ t, a, b }, idx) => {
+      const I = t.I, lc = { free: '#9a9a92', busy: accent, bill: '#428df1', res: '#a9bad2' }[I.st];
+      leaders += `<line x1="${b[0].toFixed(1)}" y1="${b[1].toFixed(1)}" x2="${a[0].toFixed(1)}" y2="${a[1].toFixed(1)}" stroke="${lc}" stroke-width="1.4"/><circle cx="${b[0].toFixed(1)}" cy="${b[1].toFixed(1)}" r="3" fill="${lc}"/>`;
+      const inner = I.st === 'busy' || I.st === 'bill' ? `<span class="i"><b>${money(I.c.total)}</b><em>${I.st === 'bill' ? 'CUENTA · ' : ''}${I.m} min${I.o.pax ? ' · ' + I.o.pax + 'p' : ''}</em></span>` : I.st === 'res' ? `<span class="i"><b>${esc(I.r.hora)}</b><em>${esc(I.r.nombre)}</em></span>` : '';
+      lbls += `<button class="ar-lbl ${I.st}${t.late && I.st === 'busy' ? ' late' : ''}${selT != null && selT === t.n ? ' sel' : ''}" data-m="${esc(t.n)}" style="left:${((a[0] - vx) / vw * 100).toFixed(3)}%;top:${((a[1] - vy) / vh * 100).toFixed(3)}%;z-index:${10 + idx}" aria-label="Mesa ${esc(t.n)}"><span class="n">${esc(t.n)}</span>${inner}</button>`;
+    });
+    const svg = `<svg viewBox="${vx.toFixed(1)} ${vy.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Plano del local en 3D">${ground}${floor}${walls}${objs.map(o => o.svg).join('')}${over.map(o => o.svg).join('')}${ver.map(o => o.svg).join('')}${leaders}</svg>`;
+    return { vw, vh, svg, labels: lbls, n: tables.length, busy: tables.filter(t => t.I.st === 'busy' || t.I.st === 'bill').length };
+  }
+
+  window.Local3D = { setCam: mkCam, scene, armedMap, placed, usable, EXTRAS, SOURCES, DBL };
+})();
