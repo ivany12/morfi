@@ -24,7 +24,7 @@
   // cámara en primera persona: yaw 0 = mirando hacia la puerta; positivo = gira a la derecha (hacia la pared del neón); pitch negativo = mira hacia abajo
   const camAt = (pos, yaw, pitch) => { const a = yaw * Math.PI / 180, b = pitch * Math.PI / 180; mkCam(pos, [pos[0] - Math.sin(a) * Math.cos(b), pos[1] - Math.cos(a) * Math.cos(b), pos[2] + Math.sin(b)]); };
   // la compu de la caja con su "cámara trasera": arriba del monitor, mirando al salón y a la puerta
-  const HOME = { pos: [1.5, 5.0, 2.15], yaw: -10, pitch: -22, hfov: 88, vw: 1000, vh: 620 };
+  const HOME = { pos: [1.5, 4.55, 2.15], yaw: -10, pitch: -22, hfov: 88, vw: 1000, vh: 620 };
   const sh = (hex, k) => '#' + [1, 3, 5].map(i => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k))).toString(16).padStart(2, '0')).join('');
   const cols = c => typeof c === 'string' ? { t: c, f: sh(c, .76), l: sh(c, .6), r: sh(c, .66), b: sh(c, .5) } : c;
   const rnd = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
