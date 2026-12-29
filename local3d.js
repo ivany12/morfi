@@ -3,14 +3,15 @@
    Mesas 1, 2, 3 y 19 = dos mesas cuadradas juntas. La 6 y la 8 no existen hasta que se separa una doble (settings.extras). */
 'use strict';
 (() => {
-  const W = 4.4, L = 6.0, H = 2.75, VER = 1.7, TH = .74, F = 1000;      // ancho, largo, alto, vereda (m), alto de mesa, foco
+  const W = 4.4, L = 6.0, H = 2.75, VER = 1.7, TH = .74, F0 = 1000, NEAR = .12;      // ancho, largo, alto, vereda (m), alto de mesa, foco, plano cercano
+  let F = F0;
   const DOOR = [1.9, 2.8];
   const EXTRAS = ['6', '8'], SOURCES = ['1', '2', '3', '19'];
   const SQ = .7, GAP = .14;
   const DBL = { '1': ['R', 1.0], '2': ['R', 2.85], '3': ['R', 4.5], '19': ['L', 2.3] };   // [pared, dónde empieza (m desde la puerta)]
   const VER_X = { '9': .75, '10': 3.25, '11': 4.15 };
   const YEL = '#f1bb00', BLK = '#222225';
-  let CAM;
+  let CAM, ORBIT;
   const mkCam = (p, t) => {
     const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -18,7 +19,12 @@
     const f = nrm(sub(t, p)), r = nrm(cross(f, [0, 0, 1])), u = cross(r, f);
     CAM = { p, f, r, u, dot, sub };
   };
-  mkCam([2.9, -3.3, 5.2], [2.1, 3.3, 0]);
+  mkCam([2.9, -3.3, 5.2], [2.1, 3.3, 0]); ORBIT = CAM;
+  const setOrbit = (p, t) => { mkCam(p, t); ORBIT = CAM; };
+  // cámara en primera persona: yaw 0 = mirando hacia la puerta; positivo = gira a la derecha (hacia la pared del neón); pitch negativo = mira hacia abajo
+  const camAt = (pos, yaw, pitch) => { const a = yaw * Math.PI / 180, b = pitch * Math.PI / 180; mkCam(pos, [pos[0] - Math.sin(a) * Math.cos(b), pos[1] - Math.cos(a) * Math.cos(b), pos[2] + Math.sin(b)]); };
+  // la compu de la caja con su "cámara trasera": arriba del monitor, mirando al salón y a la puerta
+  const HOME = { pos: [1.5, 5.0, 2.15], yaw: -10, pitch: -22, hfov: 88, vw: 1000, vh: 620 };
   const sh = (hex, k) => '#' + [1, 3, 5].map(i => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k))).toString(16).padStart(2, '0')).join('');
   const cols = c => typeof c === 'string' ? { t: c, f: sh(c, .76), l: sh(c, .6), r: sh(c, .66), b: sh(c, .5) } : c;
   const rnd = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -35,16 +41,45 @@
   const placed = n => !!DBL[n] || ['4', '5', '7'].includes(n) || !!VER_X[n] || EXTRAS.includes(n);
   const usable = zonas => zonas.some(z => Array.isArray(z.tables) && z.tables.filter(t => placed(t.n)).length >= 5);
 
-  function scene({ info, accent, selT, armed }) {
+  function scene({ info, accent, selT, armed, cam }) {
+    const camMode = !!cam, CV = camMode ? { ...HOME, ...cam } : null;
+    if (camMode) { camAt(CV.pos, CV.yaw, CV.pitch); F = (CV.vw / 2) / Math.tan(CV.hfov * Math.PI / 360); } else { CAM = ORBIT; F = F0; }
+    const dep = (x, y, z) => (x - CAM.p[0]) * CAM.f[0] + (y - CAM.p[1]) * CAM.f[1] + (z - CAM.p[2]) * CAM.f[2];   // profundidad delante de la cámara
+    // recorta un polígono contra el plano cercano (solo en primera persona: la cámara está adentro del local)
+    const clip = pts => {
+      if (!camMode) return pts;
+      const out = [];
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length], da = dep(...a) - NEAR, db = dep(...b) - NEAR;
+        if (da >= 0) out.push(a);
+        if ((da >= 0) !== (db >= 0)) { const t = da / (da - db); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]); }
+      }
+      return out;
+    };
     const P = (x, y, z = 0) => {
       const rel = [x - CAM.p[0], y - CAM.p[1], z - CAM.p[2]], d = CAM.dot(rel, CAM.f);
       return [F * CAM.dot(rel, CAM.r) / d, -F * CAM.dot(rel, CAM.u) / d, d];
     };
     const pt = (x, y, z) => { const q = P(x, y, z); return q[0].toFixed(1) + ',' + q[1].toFixed(1); };
     const dist = (x, y, z) => Math.hypot(x - CAM.p[0], y - CAM.p[1], z - CAM.p[2]);
-    const px = (m, x, y, z) => Math.max(.7, m * F / P(x, y, z)[2]);                       // metros -> píxeles a esa distancia
-    const poly = (pts, fill, extra = '') => `<polygon points="${pts.map(p => pt(...p)).join(' ')}" fill="${fill}"${extra}/>`;
-    const line = (a, b, stroke, w, extra = '') => `<line x1="${P(...a)[0].toFixed(1)}" y1="${P(...a)[1].toFixed(1)}" x2="${P(...b)[0].toFixed(1)}" y2="${P(...b)[1].toFixed(1)}" stroke="${stroke}" stroke-width="${px(w, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2).toFixed(2)}" stroke-linecap="round"${extra}/>`;
+    const px = (m, x, y, z) => Math.min(600, Math.max(.7, m * F / Math.max(NEAR, P(x, y, z)[2])));      // metros -> píxeles a esa distancia
+    const poly = (pts, fill, extra = '') => { const q = clip(pts); return q.length < 3 ? '' : `<polygon points="${q.map(p => pt(...p)).join(' ')}" fill="${fill}"${extra}/>`; };
+    const line = (a, b, stroke, w, extra = '') => {
+      if (camMode) {
+        const da = dep(...a) - NEAR, db = dep(...b) - NEAR;
+        if (da < 0 && db < 0) return '';
+        if (da < 0 || db < 0) { const t = da / (da - db), c = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; if (da < 0) a = c; else b = c; }
+      }
+      return `<line x1="${P(...a)[0].toFixed(1)}" y1="${P(...a)[1].toFixed(1)}" x2="${P(...b)[0].toFixed(1)}" y2="${P(...b)[1].toFixed(1)}" stroke="${stroke}" stroke-width="${px(w, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2).toFixed(2)}" stroke-linecap="round"${extra}/>`;
+    };
+    const seg = (a, b) => {
+      if (camMode) {
+        const da = dep(...a) - NEAR, db = dep(...b) - NEAR;
+        if (da < 0 && db < 0) return '';
+        if (da < 0 || db < 0) { const t = da / (da - db), c = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; if (da < 0) a = c; else b = c; }
+      }
+      return `M${pt(...a)}L${pt(...b)}`;
+    };
     const box = (x0, y0, z0, x1, y1, z1, c, topX = '') => {
       const k = cols(c), cp = CAM.p; let s = '';
       if (cp[0] < x0) s += poly([[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]], k.l);
@@ -54,23 +89,41 @@
       if (cp[2] > z1) s += poly([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], k.t, topX);
       return s;
     };
+    let dcN = 0;
     const decal = (o, eu, ev, w, h, inner) => {
+      if (camMode) {
+        const id = 'dc' + (dcN++), N = 14, at = (u, v) => [o[0] + eu[0] * u + ev[0] * v, o[1] + eu[1] * u + ev[1] * v, o[2] + eu[2] * u + ev[2] * v];
+        let defs = `<g id="${id}">${inner}</g>`, out = '';
+        for (let i = 0; i < N; i++) {
+          const u0 = i / N, u1 = (i + 1) / N, cs = [at(u0, 0), at(u1, 0), at(u0, 1), at(u1, 1)];
+          if (cs.some(c => dep(...c) < NEAR)) continue;
+          const a = P(...cs[0]), b = P(...cs[1]), c = P(...cs[2]), sw = w / N;
+          const m = [(b[0] - a[0]) / sw, (b[1] - a[1]) / sw, (c[0] - a[0]) / h, (c[1] - a[1]) / h];
+          const e = a[0] - m[0] * u0 * w, f = a[1] - m[1] * u0 * w;
+          defs += `<clipPath id="${id}c${i}"><rect x="${(u0 * w - .7).toFixed(2)}" y="-1" width="${(sw + 1.4).toFixed(2)}" height="${h + 2}"/></clipPath>`;
+          out += `<g transform="matrix(${m.map(v => v.toFixed(5)).join(' ')} ${e.toFixed(2)} ${f.toFixed(2)})"><g clip-path="url(#${id}c${i})"><use href="#${id}"/></g></g>`;
+        }
+        return `<defs>${defs}</defs>${out}`;
+      }
       const a = P(...o), b = P(o[0] + eu[0], o[1] + eu[1], o[2] + eu[2]), c = P(o[0] + ev[0], o[1] + ev[1], o[2] + ev[2]);
       const m = [(b[0] - a[0]) / w, (b[1] - a[1]) / w, (c[0] - a[0]) / h, (c[1] - a[1]) / h, a[0], a[1]];
       return `<g transform="matrix(${m.map(v => v.toFixed(5)).join(' ')})">${inner}</g>`;
     };
     const objs = [], over = [], ver = [], labels = [];
     const add = (list, c, svg) => list.push({ k: dist(...c), svg });
-    const PAL = { free: '#1c1c1f', busy: accent, bill: '#428df1', res: '#a9bad2' };
+    // en primera persona las mesas se pintan con los colores del plano plano (libre verde, ocupada roja, cuenta azul)
+    const PAL = camMode ? { free: '#79df9d', busy: '#f15d64', bill: '#428df1', res: '#cfd9e8' } : { free: '#1c1c1f', busy: accent, bill: '#428df1', res: '#a9bad2' };
+    const EDGE = { free: '#38ae93', busy: '#cc3333', bill: '#4747b5', res: '#62748b' };
 
     /* ───── calle y vereda ───── */
-    let ground = poly([[-.7, -VER - .25, 0], [W + .7, -VER - .25, 0], [W + .7, 0, 0], [-.7, 0, 0]], '#5d5d5a');
+    const gx0 = camMode ? -18 : -.7, gx1 = camMode ? 26 : W + .7;                           // en primera persona la vereda se ve hasta lejos por la vidriera
+    let ground = poly([[gx0, -VER - .25, 0], [gx1, -VER - .25, 0], [gx1, 0, 0], [gx0, 0, 0]], camMode ? '#7a7a76' : '#5d5d5a');
     let g = '';
-    for (let x = -.7; x <= W + .71; x += .4) g += `M${pt(x, -VER - .25, 0)}L${pt(x, 0, 0)}`;
-    for (let y = -VER - .25; y <= .01; y += .4) g += `M${pt(-.7, y, 0)}L${pt(W + .7, y, 0)}`;
-    ground += `<path d="${g}" stroke="rgba(255,255,255,.07)" stroke-width="1" fill="none"/>`;
-    ground += poly([[-.7, -VER - .25, 0], [W + .7, -VER - .25, 0], [W + .7, -VER - .25, -.16], [-.7, -VER - .25, -.16]], '#3b3b39');
-    ground += poly([[-.7, -VER - .25, 0], [W + .7, -VER - .25, 0], [W + .7, -VER - .12, 0], [-.7, -VER - .12, 0]], '#8c8c87');
+    for (let x = camMode ? Math.ceil(gx0 / .6) * .6 : -.7; x <= gx1 + .01; x += camMode ? .6 : .4) g += seg([x, -VER - .25, 0], [x, 0, 0]);
+    for (let y = -VER - .25; y <= .01; y += camMode ? .6 : .4) g += seg([gx0, y, 0], [gx1, y, 0]);
+    ground += `<path d="${g}" stroke="${camMode ? 'rgba(0,0,0,.16)' : 'rgba(255,255,255,.07)'}" stroke-width="1" fill="none"/>`;
+    ground += poly([[gx0, -VER - .25, 0], [gx1, -VER - .25, 0], [gx1, -VER - .25, -.16], [gx0, -VER - .25, -.16]], '#3b3b39');
+    ground += poly([[gx0, -VER - .25, 0], [gx1, -VER - .25, 0], [gx1, -VER - .12, 0], [gx0, -VER - .12, 0]], '#8c8c87');
 
     /* ───── piso del salón: tablones símil madera gris ───── */
     let floor = '';
@@ -81,7 +134,7 @@
     }
     // juntas transversales
     let jn = '';
-    for (let i = 0; i < np; i++) { const y = ((i * 1.37) % 1.9) + .5; for (let yy = y; yy < L; yy += 1.9) jn += `M${pt(i * pl, yy, 0)}L${pt(Math.min(W, (i + 1) * pl), yy, 0)}`; }
+    for (let i = 0; i < np; i++) { const y = ((i * 1.37) % 1.9) + .5; for (let yy = y; yy < L; yy += 1.9) jn += seg([i * pl, yy, 0], [Math.min(W, (i + 1) * pl), yy, 0]); }
     floor += `<path d="${jn}" stroke="rgba(0,0,0,.12)" stroke-width=".7" fill="none"/>`;
     // zona de cocina (detrás del mostrador): piso más oscuro
     floor += poly([[0, 4.95, 0], [2.15, 4.95, 0], [2.15, L, 0], [0, L, 0]], 'rgba(20,20,22,.45)');
@@ -134,14 +187,14 @@
       const x0 = .3, x1 = 1.9, y0 = 4.2, y1 = 4.95, z1 = 1.05;
       let s = box(x0, y0, 0, x1, y1, z1, { t: '#1f1f22', f: '#0f0f11', l: '#0a0a0b', r: '#0a0a0b', b: '#0a0a0b' });
       for (let z = .14; z < z1 - .05; z += .13) s += line([x0 + .04, y0, z], [x1 - .04, y0, z], 'rgba(255,255,255,.09)', .018);
-      s += `<polyline points="${[[x0, y0, 0], [x0, y0, z1], [x1, y0, z1], [x1, y0, 0]].map(p => pt(...p)).join(' ')}" fill="none" stroke="#d6ffe0" stroke-width="${px(.028, 1, y0, .6).toFixed(2)}" stroke-linejoin="round" opacity=".9"/>`;
+      if (!camMode || dep(x0, y0, z1) > 1.1) { const L3 = [[x0, y0, 0], [x0, y0, z1], [x1, y0, z1], [x1, y0, 0]]; for (let q = 0; q < 3; q++) s += line(L3[q], L3[q + 1], '#d6ffe0', .028, ' opacity=".9"'); }
       s += box(.45, 4.45, z1, 1.0, 4.5, z1 + .3, '#101012') + box(.5, 4.35, z1, .9, 4.65, z1 + .02, '#2a2a2c');   // monitor
       s += box(1.15, 4.4, z1, 1.4, 4.7, z1 + .11, '#d9dcdf') + box(1.5, 4.45, z1, 1.64, 4.6, z1 + .28, '#0d0d0e') + box(.3, 4.6, z1, .42, 4.78, z1 + .3, '#0d0d0e');
       add(objs, [1.1, 4.6, .5], `<g class="ar-fix">${s}</g>`);
       add(objs, [1.1, 4.2, 0], poly([[x0 - .05, y0 - .05, 0], [x1 + .05, y0 - .05, 0], [x1 + .05, y1 + .05, 0], [x0 - .05, y1 + .05, 0]], 'rgba(0,0,0,.3)'));
-      // lámpara colgante
+      // lámpara colgante (en primera persona queda pegada a la cámara: no se dibuja)
       const lx = .75, ly = 4.1;
-      add(objs, [lx, ly, 2.0], line([lx, ly, H], [lx, ly, 2.05], '#111', .012) + box(lx - .09, ly - .09, 1.84, lx + .09, ly + .09, 2.05, '#1a1a1c') + `<circle cx="${P(lx, ly, 1.9)[0].toFixed(1)}" cy="${P(lx, ly, 1.9)[1].toFixed(1)}" r="${px(.05, lx, ly, 1.9).toFixed(1)}" fill="#ffe9a0"/>`);
+      if (!camMode) add(objs, [lx, ly, 2.0], line([lx, ly, H], [lx, ly, 2.05], '#111', .012) + box(lx - .09, ly - .09, 1.84, lx + .09, ly + .09, 2.05, '#1a1a1c') + (dep(lx, ly, 1.9) < NEAR ? '' : `<circle cx="${P(lx, ly, 1.9)[0].toFixed(1)}" cy="${P(lx, ly, 1.9)[1].toFixed(1)}" r="${px(.05, lx, ly, 1.9).toFixed(1)}" fill="#ffe9a0"/>`));
     }
     // cocina (simplificada): mesada de acero contra el fondo con plancha
     add(objs, [1.1, 5.8, .5], box(.2, 5.55, 0, 2.05, L, .92, { t: '#c3c8cc', f: '#9ba1a6', l: '#80868b', r: '#80868b', b: '#80868b' }) + box(.55, 5.65, .92, 1.45, 5.95, 1.0, '#2b2d30') + box(1.6, 5.7, .92, 1.9, 5.9, 1.2, '#a9aeb2'));
@@ -174,6 +227,7 @@
     };
     const person = (x, y, col, z = .45) => {
       const [sx, sy, d] = P(x, y, z + .27), [hx, hy] = P(x, y, z + .66), k = F / d;
+      if (d < NEAR * 2 || camMode) return '';
       return `<g stroke="rgba(0,0,0,.5)" stroke-width=".9"><ellipse cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" rx="${(.17 * k).toFixed(1)}" ry="${(.26 * k).toFixed(1)}" fill="${sh(col, .85)}"/><circle cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" r="${(.095 * k).toFixed(1)}" fill="${col}"/></g>`;
     };
     const chair = (x, y, d, col, lit) => {
@@ -189,7 +243,9 @@
     };
     const tableTop = (m, I, hot, lens = 1) => {
       const c = PAL[I.st], free = I.st === 'free';
-      let s = box(m.x0, m.y0, TH - .045, m.x1, m.y1, TH, { t: c, f: free ? '#0b0b0c' : sh(c, .7), l: free ? '#0b0b0c' : sh(c, .55), r: free ? '#0b0b0c' : sh(c, .6), b: '#0b0b0c' }, ` class="tp"${free ? ' stroke="#55555b" stroke-width=".9"' : ''}`);
+      let s = camMode
+        ? box(m.x0, m.y0, TH - .045, m.x1, m.y1, TH, { t: c, f: '#0b0b0c', l: '#0b0b0c', r: '#0b0b0c', b: '#0b0b0c' }, ` class="tp" stroke="${EDGE[I.st]}" stroke-width="1.6" stroke-linejoin="round"`)
+        : box(m.x0, m.y0, TH - .045, m.x1, m.y1, TH, { t: c, f: free ? '#0b0b0c' : sh(c, .7), l: free ? '#0b0b0c' : sh(c, .55), r: free ? '#0b0b0c' : sh(c, .6), b: '#0b0b0c' }, ` class="tp"${free ? ' stroke="#55555b" stroke-width=".9"' : ''}`);
       if (lens > 1) for (let i = 1; i < lens; i++) { const yy = m.y0 + (m.y1 - m.y0) * i / lens; s += line([m.x0, yy, TH + .001], [m.x1, yy, TH + .001], free ? 'rgba(255,255,255,.2)' : 'rgba(0,0,0,.35)', .008); }
       if (hot) s += poly([[m.x0, m.y0, TH + .002], [m.x1, m.y0, TH + .002], [m.x1, m.y1, TH + .002], [m.x0, m.y1, TH + .002]], 'none', ` stroke="#ffd400" stroke-width="3" stroke-linejoin="round"`);
       return s;
@@ -204,7 +260,7 @@
     const putTable = (n, m, seats, extra = {}) => {
       const I = info({ n }), sentados = I.o ? (I.o.pax || 1) : 0, hot = selT != null && selT === n;
       const late = I.st === 'bill' || (I.st === 'busy' && I.m > 45), cx = (m.x0 + m.x1) / 2, cy = (m.y0 + m.y1) / 2;
-      const lit = PAL[I.st] === '#1c1c1f' ? null : (I.st === 'res' ? null : PAL[I.st]);
+      const lit = I.st === 'free' || I.st === 'res' ? null : PAL[I.st];
       // sombra y aro en el piso
       let fl = poly([[m.x0 - .03, m.y0 + .02, 0], [m.x1 + .06, m.y0 + .02, 0], [m.x1 + .06, m.y1 + .06, 0], [m.x0 - .03, m.y1 + .06, 0]], 'rgba(0,0,0,.3)');
       if (late) fl += poly([[m.x0 - .3, m.y0 - .3, 0], [m.x1 + .3, m.y0 - .3, 0], [m.x1 + .3, m.y1 + .3, 0], [m.x0 - .3, m.y1 + .3, 0]], 'none', ` class="ar-pulse" stroke="${I.st === 'bill' ? '#428df1' : '#ff4d3d'}" stroke-width="2.5" stroke-linejoin="round"`);
@@ -256,6 +312,7 @@
       s += line([0, 0, H - .22], [W, 0, H - .22], 'rgba(24,24,28,.4)', .03);
       s += poly([[DOOR[0] + .04, 0, .02], [DOOR[1] - .04, 0, .02], [DOOR[1] - .04, 0, H - .26], [DOOR[0] + .04, 0, H - .26]], 'rgba(176,218,255,.12)', ' stroke="#2c2c30" stroke-width="2"');
       s += line([DOOR[1] - .14, 0, .9], [DOOR[1] - .14, 0, 1.45], '#d6d9dc', .03);
+      if (camMode) s += box(-WT, -WT, H - .22, W + WT, 0, H, '#1b1b1d');
       over.push({ k: 0, svg: s });
     }
     // vereda: 3 mesas chicas iguales a la 7, con 2 sillas cada una
@@ -270,6 +327,76 @@
       add(ver, [cx, cy, TH], `<g class="ar-t" data-m="${n}" stroke="rgba(0,0,0,.4)" stroke-width=".6" stroke-linejoin="round">${legsOf(m)}${tableTop(m, I, hot)}</g>`);
       tables.push({ n, I, ax: cx, ay: cy, late });
     });
+
+
+    /* ───── primera persona: la vista desde la caja, mirando al salón y a la calle ───── */
+    if (camMode) {
+      const night = !!CV.night, nt = night ? .36 : 1, dim = c => night ? sh(c, nt) : c;
+      const SY = -VER - .25;                                  // cordón de la vereda
+      let out = `<defs><linearGradient id="skyg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${night ? '#0b1329' : '#79b6e6'}"/><stop offset=".62" stop-color="${night ? '#1f2a4a' : '#d3e7f5'}"/></linearGradient></defs><rect x="${-CV.vw / 2}" y="${-CV.vh / 2}" width="${CV.vw}" height="${CV.vh}" fill="url(#skyg)"/>`;
+      // edificios de enfrente
+      const BC = ['#c9b79c', '#a9b7aa', '#bda99f', '#9fabbb', '#c8c0b0', '#93a09a', '#b5a58f'];
+      let bx = -14, bi = 0;
+      while (bx < 30) {
+        const bw = 4.5 + rnd(bi + 5) * 4, bh = 7 + Math.floor(rnd(bi + 11) * 4) * 1.6, col = dim(BC[bi % BC.length]);
+        out += box(bx, -19, 0, bx + bw, -11.5, bh, { t: col, f: col, l: sh(col, .8), r: sh(col, .8), b: col });
+        // local de planta baja y ventanas
+        out += poly([[bx + .3, -11.5, 0], [bx + bw - .3, -11.5, 0], [bx + bw - .3, -11.5, 2.7], [bx + .3, -11.5, 2.7]], dim(rnd(bi) > .5 ? '#34383c' : '#7a5b3c'));
+        for (let f = 0; f < Math.floor((bh - 3.2) / 2.4); f++) for (let wx = bx + .8; wx < bx + bw - 1.1; wx += 1.7) {
+          const z0 = 3.5 + f * 2.4, lit = night && rnd(wx * 9 + f * 3 + bi) > .55;
+          out += poly([[wx, -11.5, z0], [wx + 1.0, -11.5, z0], [wx + 1.0, -11.5, z0 + 1.35], [wx, -11.5, z0 + 1.35]], lit ? '#ffd98a' : dim('#58788f'));
+        }
+        bx += bw + .15; bi++;
+      }
+      // calle, vereda de enfrente y rayas
+      out += poly([[-60, SY, 0], [80, SY, 0], [80, -9.4, 0], [-60, -9.4, 0]], dim('#4b4b4e'));
+      out += poly([[-60, -9.4, 0], [80, -9.4, 0], [80, -11.5, 0], [-60, -11.5, 0]], dim('#8d8d88'));
+      for (let x = -40; x < 60; x += 3.4) out += poly([[x, -5.75, 0], [x + 1.6, -5.75, 0], [x + 1.6, -5.55, 0], [x, -5.55, 0]], night ? '#8d8c70' : '#e6e3b0');
+      // vereda propia + autos estacionados
+      out += ground;
+      const car = (x0, y0, col) => {
+        const c = dim(col), gl = dim('#2c3c48');
+        let k = box(x0 + .55, y0 - .02, 0, x0 + 1.2, y0 + .2, .34, '#0c0c0d') + box(x0 + 3.1, y0 - .02, 0, x0 + 3.75, y0 + .2, .34, '#0c0c0d');
+        k += box(x0, y0, .28, x0 + 4.3, y0 + 1.75, .92, { t: c, f: c, l: sh(c, .7), r: sh(c, .7), b: c });
+        k += box(x0 + .85, y0 + .12, .92, x0 + 3.2, y0 + 1.63, 1.42, { t: sh(c, 1.05), f: gl, l: gl, r: gl, b: gl });
+        return k;
+      };
+      const cars = [[2.2, -3.0, '#c9ccd0'], [8.4, -3.0, '#a63232'], [-6, -3.1, '#355c9a']].map(([x, y, c]) => ({ k: dist(x + 2, y + .9, .6), svg: car(x, y, c) })).sort((a, b) => b.k - a.k);
+      ver.sort((a, b) => b.k - a.k);
+      out += cars.map(c => c.svg).join('') + ver.map(o => o.svg).join('') + over.map(o => o.svg).join('');
+      // piso, paredes y techo del local; después los muebles
+      let ceil = poly([[0, 0, H], [W, 0, H], [W, L, H], [0, L, H]], '#2a2a2d');
+      for (const x of [.9, 2.2, 3.5]) {
+        ceil += line([x, 0, H - .03], [x, L, H - .03], '#0e0e10', .06);
+        for (let y = .7; y < L - .2; y += 1.2) {
+          ceil += box(x - .06, y - .06, H - .2, x + .06, y + .06, H - .03, '#17171a') + poly([[x - .05, y - .05, H - .2], [x + .05, y - .05, H - .2], [x + .05, y + .05, H - .2], [x - .05, y + .05, H - .2]], '#fff2c0');
+        }
+      }
+      objs.sort((a, b) => b.k - a.k);
+      out += floor + walls + ceil + objs.map(o => o.svg).join('');
+      // etiquetas (dentro de la imagen) y avisos de mesas que quedan fuera de cuadro
+      const hw = CV.vw / 2, hh = CV.vh / 2;
+      let lb = '';
+      const offs = [];
+      const an = tables.map(t => {
+        const rel = [t.ax - CAM.p[0], t.ay - CAM.p[1], TH + .2 - CAM.p[2]], d = CAM.dot(rel, CAM.f), lat = CAM.dot(rel, CAM.r);
+        const a = d > NEAR ? P(t.ax, t.ay, TH + .2) : null;
+        const inView = !!a && Math.abs(a[0]) < hw - 26 && a[1] > -hh + 28 && a[1] < hh - 22;
+        return { t, a, d, lat, inView };
+      });
+      an.filter(x => x.inView).sort((p, q) => q.d - p.d).forEach(({ t, a, d }, idx) => {
+        const I = t.I, k = Math.max(.8, Math.min(1.25, 3.0 / d));
+        const inner = I.st === 'busy' || I.st === 'bill' ? `<span class="i"><b>${money(I.c.total)}</b><em>${I.st === 'bill' ? 'CUENTA · ' : ''}${I.m} min${I.o.pax ? ' · ' + I.o.pax + 'p' : ''}</em></span>` : I.st === 'res' ? `<span class="i"><b>${esc(I.r.hora)}</b><em>${esc(I.r.nombre)}</em></span>` : '';
+        lb += `<button class="ar-lbl ${I.st}${t.late && I.st === 'busy' ? ' late' : ''}${selT != null && selT === t.n ? ' sel' : ''}" data-m="${esc(t.n)}" style="left:${((a[0] + hw) / CV.vw * 100).toFixed(3)}%;top:${((a[1] + hh) / CV.vh * 100).toFixed(3)}%;--k:${k.toFixed(3)};z-index:${10 + idx}" aria-label="Mesa ${esc(t.n)}"><span class="n">${esc(t.n)}</span>${inner}</button>`;
+      });
+      an.filter(x => !x.inView).sort((p, q) => p.d - q.d).forEach(({ t, lat, d }) => offs.push({ n: t.n, st: t.I.st, side: (d > NEAR ? lat : -lat) < 0 ? 'L' : 'R', late: t.late }));
+      const pill = o => `<button class="ar-off ${o.st}${o.late ? ' late' : ''}" data-m="${esc(o.n)}" aria-label="Mesa ${esc(o.n)} (fuera de cuadro)">${o.side === 'L' ? '<i>◀</i>' : ''}<b>${esc(o.n)}</b>${o.side === 'R' ? '<i>▶</i>' : ''}</button>`;
+      const offHtml = ['L', 'R'].map(sd => `<div class="ar-offs ${sd}">${offs.filter(o => o.side === sd).map(pill).join('')}</div>`).join('');
+      const yawN = ((CV.yaw % 360) + 540) % 360 - 180;
+      const facing = Math.abs(yawN) < 38 ? 'la puerta' : yawN < 0 ? 'la pared del mural' : 'la pared del neón';
+      const svg = `<svg viewBox="${-hw} ${-hh} ${CV.vw} ${CV.vh}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="El local visto desde la caja" preserveAspectRatio="xMidYMid slice">${out}</svg>`;
+      return { vw: CV.vw, vh: CV.vh, svg, labels: lb, off: offHtml, facing, n: tables.length, busy: tables.filter(t => t.I.st === 'busy' || t.I.st === 'bill').length };
+    }
 
     /* ───── armado final ───── */
     objs.sort((a, b) => b.k - a.k); ver.sort((a, b) => b.k - a.k);
@@ -292,5 +419,5 @@
     return { vw, vh, svg, labels: lbls, n: tables.length, busy: tables.filter(t => t.I.st === 'busy' || t.I.st === 'bill').length };
   }
 
-  window.Local3D = { setCam: mkCam, scene, armedMap, placed, usable, EXTRAS, SOURCES, DBL };
+  window.Local3D = { setCam: setOrbit, scene, armedMap, placed, usable, EXTRAS, SOURCES, DBL, HOME };
 })();

@@ -2,13 +2,35 @@
 'use strict';
 
 /* ───────── salón: el local en realidad aumentada (vista isométrica) + lista ───────── */
-let zonaSel = 0, planEdit = false, moving = null, salonVista = null, arRot = null, lastSelT = null;
+let zonaSel = 0, planEdit = false, moving = null, salonVista = null, arRot = null, lastSelT = null, l3Yaw = null;
 // elegir una mesa = cambiar el pedido que se ve a la derecha (sin salir del plano); el primer toque agrega una entrada al historial, los siguientes la reemplazan
 const selMesa = m => { const h = '#salon/' + encodeURIComponent(m); if (route.v === 'salon' && route.id) location.replace(h); else location.hash = h; };
 // Mesas extra (la 6 y la 8): no existen hasta que se separa una de las dobles (1, 2, 3 o 19). Se guarda en settings.extras = [{ n, from }]
 const l3On = () => window.Local3D && Local3D.usable(settings().zonas) ? Local3D : null;
 const ghostN = n => { const L = l3On(); if (!L || !L.EXTRAS.includes(n)) return false; return !L.armedMap(settings(), DB.list('orders').filter(o => o.estado === 'abierta' && o.tipo === 'mesa'))[n]; };
 const pickMesa = m => ghostN(m) ? armExtra(m) : selMesa(m);
+// vista 3D desde la caja: arrastrar o tocar las flechas gira la cámara sin rearmar el salón entero
+let l3Draw = () => { }, l3Raf = 0;
+const l3Clamp = y => Math.max(-125, Math.min(125, y));
+const l3Go = (y, save) => { l3Yaw = l3Clamp(y); if (!l3Raf) l3Raf = requestAnimationFrame(() => { l3Raf = 0; l3Draw(); }); if (save) local.set('l3Yaw', Math.round(l3Yaw)); };
+function camBind(el) {
+  const w = $('#arw', el); if (!w) return;
+  let drag = null, moved = false;
+  w.style.touchAction = 'pan-y';
+  w.onpointerdown = e => { if (e.button) return; drag = { x: e.clientX, yaw: l3Yaw, id: e.pointerId }; moved = false; };
+  w.onpointermove = e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    if (!moved && Math.abs(dx) > 6) { moved = true; try { w.setPointerCapture(drag.id); } catch { } }
+    if (moved) l3Go(drag.yaw - dx * (Local3D.HOME.hfov / Math.max(200, w.clientWidth)), false);
+  };
+  const end = () => { if (drag && moved) local.set('l3Yaw', Math.round(l3Yaw)); drag = null; setTimeout(() => { moved = false; }, 0); };
+  w.onpointerup = end; w.onpointercancel = end;
+  w.onclick = e => { if (moved) return; const b = e.target.closest('[data-m]'); if (b) pickMesa(b.dataset.m); };
+  const step = d => $('#l3' + d, el) && ($('#l3' + d, el).onclick = () => l3Go(l3Yaw + (d === 'l' ? -35 : 35), true));
+  step('l'); step('r');
+  if ($('#l3c', el)) $('#l3c', el).onclick = () => l3Go(Local3D.HOME.yaw, true);
+}
 function armExtra(want) {
   const L = l3On(); if (!L) return;
   const ab = DB.list('orders').filter(o => o.estado === 'abierta' && o.tipo === 'mesa'), armed = L.armedMap(settings(), ab);
@@ -166,11 +188,16 @@ VIEWFN.salon = el => {
   } else if (vista === 'local') {
     if (!tables.length) main = empty('Esta zona no tiene mesas', can('stock') ? 'Tocá “Editar plano” para armarla.' : '');
     else if (real3d) {
-      // el local real en 3D (adentro y vereda en una sola escena)
-      const sc = Local3D.scene({ info, accent: s.color || '#f1bb00', selT, armed });
-      main = `<div class="ar real"><div class="ar-hud"><b>El local</b><span>${sc.n} mesas · ${sc.busy} ocupadas</span></div>
-        <div class="ar-wrap" style="aspect-ratio:${sc.vw.toFixed(1)}/${sc.vh.toFixed(1)};width:min(100%,calc((100vh - 232px) * ${(sc.vw / sc.vh).toFixed(4)}))">${sc.svg}${sc.labels}</div></div>
-        <div class="legend"><span><i class="lg free"></i>Libre</span><span><i class="lg busy"></i>Ocupada</span><span><i class="lg bill"></i>Pidió la cuenta</span><span><i class="lg res"></i>Reservada</span><span>Aro rojo: más de 45 min</span></div>`;
+      // el local real en 3D, visto desde la caja como si la compu tuviera una cámara trasera; se gira arrastrando o con las flechas
+      if (l3Yaw == null) l3Yaw = +local.get('l3Yaw') || Local3D.HOME.yaw;
+      const hh = new Date().getHours(), night = hh >= 20 || hh < 7;
+      const sceneNow = () => Local3D.scene({ info, accent: s.color || '#f1bb00', selT, armed, cam: { yaw: l3Yaw, night } });
+      const sc = sceneNow();
+      l3Draw = () => { const w = $('#arw'); if (!w) return; const q = sceneNow(); w.innerHTML = q.svg + q.labels + q.off; const f = $('#arf'); if (f) f.textContent = q.facing; };
+      main = `<div class="ar real cam"><div class="ar-hud"><b>Desde la caja</b><span>${sc.n} mesas · ${sc.busy} ocupadas · mirás hacia <em id="arf">${sc.facing}</em></span></div>
+        <div class="ar-tools"><button id="l3l" aria-label="Mirar a la izquierda" title="Mirar a la izquierda">◀</button><button id="l3c" title="Volver a mirar a la puerta">Centrar</button><button id="l3r" aria-label="Mirar a la derecha" title="Mirar a la derecha">▶</button></div>
+        <div class="ar-wrap" id="arw" style="aspect-ratio:${sc.vw}/${sc.vh};width:min(100%,calc((100vh - 232px) * ${(sc.vw / sc.vh).toFixed(4)}))">${sc.svg}${sc.labels}${sc.off}</div></div>
+        <div class="legend"><span><i class="lg free"></i>Libre</span><span><i class="lg busy"></i>Ocupada</span><span><i class="lg bill"></i>Pidió la cuenta</span><span><i class="lg res"></i>Reservada</span><span>Arrastrá la imagen para mirar alrededor</span></div>`;
     } else {
       const sc = arScene(z, tables, info, arRot, s.color || '#f1bb00', selT);
       main = `<div class="ar"><div class="ar-hud"><b>${esc(z.name)}</b><span>${tables.length} mesas · ${busyIn(z)} ocupadas</span></div><div class="ar-tools"><button id="rot">Girar vista</button></div>
@@ -204,8 +231,9 @@ VIEWFN.salon = el => {
         if (t == null) return toast('No existe la mesa ' + g.value.trim(), 1);
         g.value = ''; pickMesa(t);
       };
-      $$('[data-m]', el).forEach(b => b.onclick = () => pickMesa(b.dataset.m));
+      $$('[data-m]', el).filter(b => !b.closest('#arw')).forEach(b => b.onclick = () => pickMesa(b.dataset.m));
       $$('.fx-xm', el).forEach(b => b.onclick = () => armExtra());
+      camBind(el);
     };
     if (selT == null) {
       el.innerHTML = `<div class="fx"><section class="fx-map">${mapInner}</section><aside class="fx-side">${gotoHtml}<div class="fx-none"><span>‹</span> Seleccioná una mesa</div></aside></div>`;
