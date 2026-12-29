@@ -245,7 +245,7 @@ VIEWFN.inicio = el => {
   const diff = tAyer ? Math.round((tHoy - tAyer) / tAyer * 100) : null;
   const saludo = new Date().getHours() < 12 ? 'Buen día' : new Date().getHours() < 20 ? 'Buenas tardes' : 'Buenas noches';
   el.innerHTML = `<div class="page"><div class="bar"><div><h2>${saludo}, ${esc(ME.name)}</h2><p class="muted">${new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' })} · ${caja ? 'caja abierta desde ' + hhmm(caja.abierta) : 'caja cerrada'}</p></div></div>
-    ${inbox.length ? `<a class="card alert" href="#pedidos"><b>${inbox.length} pedido${inbox.length > 1 ? 's' : ''} online</b> esperando que los aceptes →</a>` : ''}
+    ${inbox.length ? `<a class="card alert" href="#delivery"><b>${inbox.length} pedido${inbox.length > 1 ? 's' : ''} online</b> esperando que los aceptes →</a>` : ''}
     <div class="kpis"><div class="kpi"><small>Vendido hoy</small><b>${money(tHoy)}</b>${diff != null ? `<span class="${diff >= 0 ? 'ok' : 'bad'}">${diff >= 0 ? '+' : '−'}${Math.abs(diff)}% vs ayer</span>` : ''}</div>
       <div class="kpi"><small>Ventas cerradas</small><b>${cerr(hoy).length}</b><span class="muted">ticket ${money(cerr(hoy).length ? tHoy / cerr(hoy).length : 0)}</span></div>
       <div class="kpi"><small>En curso ahora</small><b>${money(enCurso)}</b><span class="muted">${mesas.length} mesa${mesas.length === 1 ? "" : "s"} · ${deliv.length} pedido${deliv.length === 1 ? "" : "s"}</span></div>

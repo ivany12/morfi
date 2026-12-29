@@ -138,6 +138,14 @@ const ROLES = {
   cocina: { name: 'Cocina', views: ['cocina', 'stock'], cobrar: 0, anular: 0, desc: 0 }
 };
 let ME = null;
+/* Salón agrupa lo que se atiende en el momento (como Fudo): Mesas / Delivery / Mostrador / Mostrador express / Reservas, en un solo ítem del menú con pestañas.
+   Cada pestaña es una ruta; el permiso es el de su sección ('pedidos' cubre Delivery, Mostrador y Mostrador express). */
+const GROUP_TABS = [['salon', 'Mesas', 'salon'], ['delivery', 'Delivery', 'pedidos'], ['mostrador', 'Mostrador', 'pedidos'], ['express', 'Mostrador express', 'pedidos'], ['reservas', 'Reservas', 'reservas']];
+const ROUTE_PERM = { delivery: 'pedidos', mostrador: 'pedidos', express: 'pedidos' };
+const permOf = v => ROUTE_PERM[v] || v;
+const orderTab = o => !o || o.tipo === 'mesa' ? 'salon' : o.express ? 'express' : o.tipo === 'delivery' ? 'delivery' : 'mostrador';
+// a qué lista vuelve un pedido que no es de mesa
+const listOf = o => orderTab(o);
 /* permisos: los roles base se pueden ajustar desde Ajustes → Permisos (el Dueño siempre tiene todo) */
 const roleDef = r => { const b = ROLES[r]; if (!b) return null; const o = r !== 'dueno' && (settings().roles || {})[r]; return o ? { ...b, ...o, name: b.name } : b; };
 const can = k => !!(ME && roleDef(ME.role) && roleDef(ME.role)[k]);
@@ -380,13 +388,13 @@ BUS.on('*', c => {
   if (c === 'settings') applyTheme();
   clearTimeout(rerenderT); rerenderT = setTimeout(() => render(true), route.v === 'orden' || (route.v === 'salon' && route.id) ? 0 : 80);
 });
-setInterval(() => { if (['salon', 'pedidos', 'cocina'].includes(route.v)) render(true); }, 30000);
+setInterval(() => { if (['salon', 'delivery', 'mostrador', 'express', 'cocina'].includes(route.v)) render(true); }, 30000);
 const VIEWFN = {};
 let ordWatch = null; // pedido de mostrador/delivery que se está mirando en este equipo: si queda vacío y te vas, se descarta
 function render(soft) {
   if (!window.__started) return;
   parse();
-  if (ordWatch && !(route.v === 'orden' && route.id === ordWatch)) { const id = ordWatch; ordWatch = null; dropIfEmpty(id); }
+  if (ordWatch && !(route.v === 'orden' && route.id === ordWatch) && !(route.v === 'express' && (DB.get('orders', ordWatch) || {}).express)) { const id = ordWatch; ordWatch = null; dropIfEmpty(id); }
   if (!ME) { if (soft && $('.login .keys')) return; return viewLogin(); }
   const allowed = viewsOf(ME.role);
   if (route.v === 'orden' && route.id) {
@@ -395,12 +403,14 @@ function render(soft) {
     if (oo && oo.tipo === 'mesa' && oo.estado === 'abierta' && allowed.includes('salon')) { location.replace('#salon/' + encodeURIComponent(oo.mesa)); return; }
     return shell(VIEWFN.orden, soft);
   }
-  if (!allowed.includes(route.v)) return go(allowed[0]);
+  // el viejo "Pedidos" ahora son las pestañas Delivery y Mostrador del Salón
+  if (route.v === 'pedidos') { const ib = DB.list('inbox').filter(i => i.estado === 'nuevo'); return location.replace('#' + (ib.length && ib.every(i => i.tipo !== 'delivery') ? 'mostrador' : 'delivery')); }
+  if (!allowed.includes(permOf(route.v)) || !VIEWFN[route.v]) return go(allowed[0]);
   shell(VIEWFN[route.v], soft);
 }
 const logoHTML = (s, big) => /shivo/i.test(s.local || '') ? `<a class="logo${big ? ' big' : ''}" href="#">SHIVO'S</a>` : `<a class="logo plain${big ? ' big' : ''}" href="#">${esc(s.local || 'Gestión')}</a>`;
 function closeMenu() { $$('.menu-pop').forEach(m => m.remove()); }
-const NAV_ORDER = ['salon', 'pedidos', 'cocina', 'caja', 'ventas', 'productos', 'clientes', 'compras', 'stock', 'reservas', 'reportes', 'personal', 'ajustes', 'inicio'];
+const NAV_ORDER = ['salon', 'cocina', 'caja', 'ventas', 'productos', 'clientes', 'compras', 'stock', 'reservas', 'reportes', 'personal', 'ajustes', 'inicio'];
 function shell(view, soft) {
   const ae = document.activeElement;
   if (soft && ae && ae.matches('input,textarea,select') && ae.closest('.main') && !ae.hasAttribute('data-live')) return; // no pisar mientras escriben (salvo el buscador del pedido, que se rearma solo)
@@ -413,14 +423,20 @@ function shell(view, soft) {
   const kdsN = kdsOn() ? DB.list('kds').filter(k => k.estado === 'pendiente').length : 0;
   const inN = DB.list('inbox').filter(i => i.estado === 'nuevo').length;
   const res = DB.list('reservas').filter(r => r.fecha === dayKey(Date.now()) && ['pendiente', 'confirmada'].includes(r.estado)).length;
-  const badge = { cocina: kdsN, pedidos: inN, reservas: res };
-  const allowed = viewsOf(ME.role), ordTipo = route.v === 'orden' && route.id ? (DB.get('orders', route.id) || {}).tipo : null, cur = route.v === 'orden' ? (ordTipo && ordTipo !== 'mesa' ? 'pedidos' : 'salon') : route.v;
-  const order = NAV_ORDER.filter(v => allowed.includes(v)).concat(allowed.filter(v => !NAV_ORDER.includes(v)));
-  const tab = v => `<a href="#${v}" class="${cur === v ? 'on' : ''}" title="${esc(VIEWS[v][0])}">${icon(VIEWS[v][1], 22)}<span>${esc(v === 'compras' ? 'Compras' : VIEWS[v][0])}</span>${badge[v] ? `<b class="badge ${v === 'pedidos' ? 'hot' : ''}">${badge[v]}</b>` : ''}</a>`;
+  const inD = DB.list('inbox').filter(i => i.estado === 'nuevo' && i.tipo === 'delivery').length;
+  const badge = { cocina: kdsN, salon: inN }; // el aviso rojo del Salón: hay pedidos online esperando que los aceptes
+  const tabBadge = { delivery: inD, mostrador: inN - inD, reservas: res };
+  const allowed = viewsOf(ME.role), curTab = route.v === 'orden' ? orderTab(route.id && DB.get('orders', route.id)) : route.v;
+  const gtabs = GROUP_TABS.filter(g => allowed.includes(g[2]));
+  const inGroup = GROUP_TABS.some(g => g[0] === curTab) && gtabs.length;
+  const cur = inGroup ? 'salon' : curTab;
+  const order = NAV_ORDER.filter(v => v === 'salon' ? gtabs.length : allowed.includes(v) && !GROUP_TABS.some(g => g[0] === v || g[2] === v)).concat(allowed.filter(v => !NAV_ORDER.includes(v) && !GROUP_TABS.some(g => g[0] === v || g[2] === v)));
+  const tab = v => `<a href="#${v === 'salon' ? gtabs[0][0] : v}" class="${cur === v ? 'on' : ''}" title="${esc(VIEWS[v][0])}">${icon(VIEWS[v][1], 22)}<span>${esc(v === 'compras' ? 'Compras' : VIEWS[v][0])}</span>${badge[v] ? `<b class="badge ${v === 'salon' ? 'hot' : ''}">${badge[v]}</b>` : ''}</a>`;
+  const gbar = inGroup && gtabs.length > 1 ? `<nav class="subbar grpbar" aria-label="Salón">${gtabs.map(([r, l]) => `<a href="#${r}" class="${curTab === r ? 'on' : ''}">${esc(l)}${tabBadge[r] ? `<b class="badge ${r === 'reservas' ? '' : 'hot'}">${tabBadge[r]}</b>` : ''}</a>`).join('')}</nav>` : '';
   const caja = openCash();
   app.innerHTML = `<header class="top">${logoHTML(s)}<nav class="tnav">${order.map(tab).join('')}</nav>
     <div class="tright">${allowed.includes('caja') ? `<a class="cajast ${caja ? 'on' : ''}" href="#caja"><i></i><span>${caja ? 'Caja abierta' : 'Caja cerrada'}</span></a>` : ''}<span class="clock" id="clk">${hhmm(Date.now())}</span>
-    <button class="me" id="me"><span class="av">${esc((ME.name || '?')[0])}</span><span><b>${esc(ME.name)}</b><small>${roleDef(ME.role).name}</small></span></button></div></header><main class="main"></main>`;
+    <button class="me" id="me"><span class="av">${esc((ME.name || '?')[0])}</span><span><b>${esc(ME.name)}</b><small>${roleDef(ME.role).name}</small></span></button></div></header>${gbar}<main class="main"></main>`;
   $('#me').onclick = () => confirmBox('¿Cerrar sesión de ' + ME.name + '?', () => { ME = null; sessionStorage.removeItem('morfi_me'); render(); }, 'Salir');
   view($('.main'));
   // las pestañas de cada sección van en una barra oscura pegada arriba (como el resto de los sistemas de gestión)

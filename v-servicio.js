@@ -291,9 +291,9 @@ function upsertCliente(v) {
   return { id: c.id, nombre: c.nombre, tel: c.tel, dir: c.dir };
 }
 /* un solo "Nuevo pedido": se elige el canal adentro y los datos cambian según el canal */
-function nuevoPedido() {
+function nuevoPedido(hint) {
   const s = settings();
-  const canales = s.canales.length ? s.canales : ['Mostrador'];
+  const canales = hint === 'delivery' ? (s.canales.filter(c => c !== 'Mostrador').length ? s.canales.filter(c => c !== 'Mostrador') : ['Teléfono/WhatsApp']) : (s.canales.length ? s.canales : ['Mostrador']);
   let canal = local.get('lastCanal');
   if (!canales.includes(canal)) canal = canales[0];
   const kind = c => /pedidosya|rappi|uber|didi/i.test(c) ? 'app' : c === 'Mostrador' ? 'mostr' : 'tel';
@@ -319,62 +319,105 @@ function nuevoPedido() {
       const v = Object.fromEntries(new FormData(f)), k = kind(canal);
       const cli = k === 'tel' ? upsertCliente(v) : (v.nombre ? { nombre: v.nombre } : null);
       const env = v.envio !== undefined && v.envio !== '' ? s.envios[+v.envio] : null;
-      const n = newOrder({ tipo: k === 'app' || v.dir ? 'delivery' : 'mostrador', canal, etapa: 'nuevo', cliente: cli, ref: v.ref || '', envio: env ? env.precio : 0, zona: env ? env.zona : '' });
+      const n = newOrder({ tipo: hint === 'delivery' || k === 'app' || v.dir ? 'delivery' : 'mostrador', canal, etapa: 'nuevo', cliente: cli, ref: v.ref || '', envio: env ? env.precio : 0, zona: env ? env.zona : '' });
       close(); go('orden', n.id);
     };
   });
 }
-// Tablero de pedidos (mostrador / delivery / apps / online). Se usa en la pantalla Pedidos y a la izquierda del panel de cada pedido (como el plano en el salón).
+// Delivery y Mostrador: listas apiladas por etapa, como en Fudo. Se usan en cada pestaña y a la izquierda del panel de cada pedido (como el plano en el salón).
+const ibOpen = new Set();   // pedidos online con el detalle desplegado
+let pedQ = '';              // buscador del Mostrador
+const ETAPA_N = { nuevo: 'Nuevo', cocina: 'En preparación', listo: 'Listo', camino: 'En camino', entregado: 'Entregado' };
+const ptime = t => fecha(t) + ' ' + hhmm(t);
+const hace = t => { const m = mins(t); return 'Hace ' + (m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min.' : m + ' min.'); };
+// todos los pedidos de mostrador / delivery que siguen en juego (para "Ir a pedido")
 function boardData() {
   const hoy = dayKey(Date.now());
   const os = DB.list('orders').filter(o => o.tipo !== 'mesa' && o.estado !== 'anulada' && (o.estado === 'abierta' || (o.etapa !== 'entregado' && dayKey(o.creado) === hoy))).sort((a, b) => a.creado - b.creado);
-  const inbox = DB.list('inbox').filter(i => i.estado === 'nuevo').sort((a, b) => a.t - b.t);
-  const hayDel = os.some(o => o.cliente?.dir || o.etapa === 'camino');
-  const cols = Object.keys(FLOWN).filter(st => st !== 'camino' || hayDel);
-  return { os, inbox, cols };
+  return { os, inbox: DB.list('inbox').filter(i => i.estado === 'nuevo').sort((a, b) => a.t - b.t) };
 }
-function boardHtml(sel) {
-  const { os, inbox, cols } = boardData();
-  return `<div class="fx-zt"><div class="fx-zones"><button type="button" class="fx-z on" tabindex="-1">Pedidos${os.length ? `<i class="fb busy">${os.length}</i>` : ''}</button></div>
-    <div class="fx-zt-r"><button type="button" class="fx-xm" id="vr" title="Mostrador al paso: abre el ticket vacío, sin preguntar nada">⚡ Venta rápida</button><button type="button" class="fx-xm solid" id="np">＋ Nuevo pedido</button></div></div>
-    <div class="fx-plan fx-board" data-keep="map">
-    ${inbox.length ? `<section class="inbox"><h3>Pedidos online por aceptar</h3>${inbox.map(i => `<div class="card in">
-      <div class="row"><b>${esc(i.cliente?.nombre || '')} · ${i.tipo === 'delivery' ? 'Delivery' : i.tipo === 'mesa' ? 'Mesa ' + esc(i.mesa) : 'Retira'}</b><span class="muted">${hhmm(i.t)} · ${mins(i.t)} min</span></div>
-      <div class="muted">${esc(i.cliente?.tel || '')} ${esc(i.cliente?.dir || '')}</div>
-      <div>${i.items.map(it => `${it.q}× ${esc(it.n)}${(it.mods || []).length ? ' (' + modLines(it.mods).map(l => esc(modQ(l))).join(', ') + ')' : ''}${it.nota ? ' «' + esc(it.nota) + '»' : ''}`).join('<br>')}</div>
-      ${i.nota ? `<div class="nota">» ${esc(i.nota)}</div>` : ''}
-      <div class="row"><b>${money(i.total)}</b><span class="muted">${esc(i.pago || '')}</span><div class="quick"><button class="btn ghost sm" data-rej="${i.id}">Rechazar</button><button class="btn pri sm" data-acc="${i.id}">Aceptar</button></div></div></div>`).join('')}</section>` : ''}
-    ${!os.length && !inbox.length ? empty('No hay pedidos activos', 'Tocá «Venta rápida» para cargar uno al paso, o «Nuevo pedido» para teléfono, apps y delivery') : `<div class="cols" style="--n:${cols.length}">${cols.map(st => {
-    const l = os.filter(o => (o.etapa || 'nuevo') === st);
-    return `<section class="col ${l.length ? '' : 'vacio'}"><h3>${FLOWN[st]} <span>${l.length}</span></h3>${l.map(o => {
-      const c = orderCalc(o);
-      const next = !o.items.length ? 'Cargar productos →' : st === 'nuevo' ? 'A preparar →' : st === 'cocina' ? 'Listo →' : st === 'listo' ? (o.cliente?.dir ? 'Despachar →' : 'Entregado') : 'Entregado';
-      return `<div class="card ord ${o.id === sel ? 'sel' : ''}" data-o="${o.id}"><div class="row"><b>#${o.num} ${esc(o.canal)}</b><span class="t ${mins(o.creado) > 40 ? 'late' : ''}">${mins(o.creado)} min</span></div>
-        <div>${esc(o.cliente?.nombre || '')}${o.ref ? ' · app #' + esc(o.ref) : ''}</div>${o.cliente?.dir ? `<div class="muted">${esc(o.cliente.dir)}</div>` : ''}
-        ${o.repartidor ? `<div class="muted">Repartidor: ${esc(o.repartidor)}${o.entregaT ? ' · entregó' : ''}</div>` : ''}${o.linkEnviado ? '<div class="muted">link de seguimiento enviado</div>' : ''}
-        <div class="row"><span class="muted">${sum(o.items, i => i.q)} ítems · ${money(c.total)}</span>${o.items.length ? (c.resta <= 0 ? '<span class="pill ok">pagado</span>' : '<span class="pill warn">a cobrar</span>') : ''}</div>
-        <div class="act">${o.cliente?.dir && o.cliente?.tel ? `<button class="btn sm" data-trk="${o.id}">${o.track ? 'Reenviar link' : 'Enviar link'}</button>` : ''}<button class="btn sm pri" data-next="${o.id}">${next}</button></div></div>`;
-    }).join('') || '<p class="muted pad">—</p>'}</section>`;
-  }).join('')}</div>`}</div>`;
+function pedData(kind) {
+  const hoy = dayKey(Date.now()), D = kind === 'delivery';
+  const q = norm(pedQ).trim();
+  const hit = o => !q || norm([o.num, o.cliente?.nombre, o.cliente?.tel, o.cliente?.dir, o.ref, o.canal].filter(Boolean).join(' ')).includes(q);
+  const mine = o => o.tipo !== 'mesa' && o.estado !== 'anulada' && (D ? o.tipo === 'delivery' : o.tipo === 'mostrador');
+  const todos = DB.list('orders').filter(mine);
+  // una venta express recién abierta y vacía no es un pedido todavía
+  const vivo = o => o.estado === 'abierta' ? !(o.express && !o.items.length) : (o.etapa !== 'entregado' && dayKey(o.creado) === hoy);
+  const act = todos.filter(vivo).filter(hit).sort((a, b) => a.creado - b.creado), st = o => o.etapa || 'nuevo';
+  return {
+    inbox: DB.list('inbox').filter(i => i.estado === 'nuevo' && (D ? i.tipo === 'delivery' : i.tipo !== 'delivery')).sort((a, b) => a.t - b.t),
+    prep: act.filter(o => st(o) === 'nuevo' || st(o) === 'cocina'), listo: act.filter(o => st(o) === 'listo'), camino: act.filter(o => st(o) === 'camino'),
+    cerr: D ? [] : todos.filter(o => o.estado === 'cerrada' && !vivo(o)).filter(hit).sort((a, b) => (b.cerrado || b.creado) - (a.cerrado || a.creado)).slice(0, 5)
+  };
+}
+const nextLbl = o => { const st = o.etapa || 'nuevo'; return !o.items.length ? 'Cargar productos' : st === 'nuevo' ? 'A preparar' : st === 'cocina' ? 'Listo' : st === 'listo' ? (o.cliente?.dir ? 'Despachar' : 'Entregado') : 'Entregado'; };
+const nextBtn = o => `<button type="button" class="pl-go ${(o.etapa || 'nuevo') === 'camino' ? 'ok' : ''}" data-next="${o.id}" title="${nextLbl(o)}" aria-label="${nextLbl(o)}">${(o.etapa || 'nuevo') === 'camino' ? '✓' : '→'}</button>`;
+function pedSec(cls, title, n, heads, rows, none) {
+  return `<section class="pl-sec ${cls}"><h3>${title}${n != null ? ` <span>(${n})</span>` : ''}</h3><div class="pl-w"><table class="pl-t"><thead><tr>${heads.map(h => `<th class="${h[1] || ''}">${h[0]}</th>`).join('')}</tr></thead>
+    <tbody>${rows.join('') || `<tr class="none"><td colspan="${heads.length}">${none}</td></tr>`}</tbody></table></div></section>`;
+}
+function pedSecs(kind, sel) {
+  const d = pedData(kind), D = kind === 'delivery';
+  const prow = (o, cells, cls = '') => `<tr class="pr ${cls} ${o.id === sel ? 'sel' : ''}" data-o="${o.id}">${cells}</tr>`;
+  const trk = o => o.cliente?.dir && o.cliente?.tel ? `<button type="button" class="pl-lnk" data-trk="${o.id}" title="${o.track ? 'Reenviar el link de seguimiento' : 'Enviar el link de seguimiento por WhatsApp'}">${o.track ? 'Reenviar link' : 'Enviar link'}</button>` : '';
+  const cli = o => esc(o.cliente?.nombre || (o.ref ? 'App #' + o.ref : ''));
+  const ibRows = d.inbox.map(i => {
+    const open = ibOpen.has(i.id), n = D ? 8 : 7;
+    return `<tr class="pr inb" data-ib="${i.id}"><td class="id">web</td><td>${hhmm(i.t)}</td><td>Tienda online</td><td>Por aceptar</td>${D ? `<td>Delivery</td>` : ''}<td>${esc(i.cliente?.nombre || '')}</td><td class="r">${money(i.total)}</td>
+      <td class="ac"><button type="button" class="pl-no" data-rej="${i.id}">Rechazar</button><button type="button" class="pl-yes" data-acc="${i.id}">Aceptar</button></td></tr>
+      <tr class="det ${open ? 'open' : ''}" data-d="${i.id}"><td colspan="${n}"><div>${i.items.map(it => `${it.q}× ${esc(it.n)}${(it.mods || []).length ? ' (' + modLines(it.mods).map(l => esc(modQ(l))).join(', ') + ')' : ''}${it.nota ? ' «' + esc(it.nota) + '»' : ''}`).join('<br>')}</div>
+      <div class="muted">${i.tipo === 'delivery' ? '' : i.tipo === 'mesa' ? 'Mesa ' + esc(i.mesa) + ' · ' : 'Retira · '}${esc(i.cliente?.tel || '')} ${esc(i.cliente?.dir || '')}${i.pago ? ' · paga ' + esc(i.pago) : ''}</div>${i.nota ? `<div class="nota">» ${esc(i.nota)}</div>` : ''}</td></tr>`;
+  });
+  const pendH = [['ID'], ['Recibido'], ['Origen'], ['Estado']].concat(D ? [['Tipo']] : [], [['Cliente'], ['Total', 'r'], ['', 'ac']]);
+  const pend = pedSec('pend', 'PENDIENTES', d.inbox.length, pendH, ibRows, 'No hay pedidos');
+  if (D) {
+    const dir = o => esc(o.cliente?.dir || (o.ref ? 'App #' + o.ref : ''));
+    const row = (o, t, sec) => prow(o, `<td class="id">${o.num}</td><td>${ptime(o.creado)}</td><td class="dir">${dir(o)}</td><td class="hm">${esc(o.cliente?.tel || '')}</td><td>${cli(o)}</td><td>${esc(o.repartidor || '')}</td>${t ? `<td class="tm ${mins(t) > 40 ? 'late' : ''}">${hace(t)}</td>` : ''}<td class="r">${money(orderCalc(o).total)}</td><td class="ac">${sec === 'prep' ? '' : trk(o)}${nextBtn(o)}</td>`);
+    const H = (t, last) => [['ID'], ['Hora inicio'], ['Dirección'], ['Teléfono', 'hm'], ['Cliente'], ['Repartidor']].concat(t ? [['Tiempo']] : [], [['Total', 'r'], ['', 'ac']]);
+    return pend
+      + pedSec('prep', '<i>···</i> EN PREPARACIÓN', d.prep.length, H(1), d.prep.map(o => row(o, o.creado, 'prep')), 'No hay pedidos')
+      + pedSec('listo', '<i>→</i> LISTO PARA ENTREGAR', d.listo.length, H(0), d.listo.map(o => row(o, 0, 'listo')), 'No hay pedidos')
+      + (d.camino.length ? pedSec('camino', '<i>🛵</i> EN CAMINO', d.camino.length, H(1), d.camino.map(o => row(o, o.salio || o.creado, 'camino')), 'No hay pedidos') : '');
+  }
+  const H = [['ID / Etiqueta'], ['Hora inicio'], ['Estado'], ['Cliente'], ['Total', 'r'], ['', 'ac']];
+  const row = (o, go) => prow(o, `<td class="id">${o.num}${o.express ? '<em class="xtag">express</em>' : ''}</td><td>${ptime(o.creado)}</td><td class="st ${o.estado === 'cerrada' && (o.etapa === 'entregado' || !o.etapa) ? 'ok' : ''}">${o.estado === 'cerrada' && (o.etapa === 'entregado' || !o.etapa) ? 'Cerrada' : ETAPA_N[o.etapa || 'nuevo']}${o.items.length && orderCalc(o).resta <= 0 ? ' · pagado' : ''}</td><td>${cli(o)}</td><td class="r">${money(orderCalc(o).total)}</td><td class="ac">${go ? nextBtn(o) : ''}</td>`, go ? '' : 'cer');
+  return pedSec('pend', 'PENDIENTE', null, pendH, ibRows, 'Sin ventas pendientes.')
+    + pedSec('prep', 'EN CURSO', null, H, d.prep.map(o => row(o, 1)), 'Sin ventas en curso.')
+    + pedSec('listo', 'A ENTREGAR', null, H, d.listo.map(o => row(o, 1)), 'Sin ventas por entregar.')
+    + pedSec('cerr', 'CERRADAS (ÚLTIMAS 5)', null, H.slice(0, -1), d.cerr.map(o => row(o, 0)), 'Todavía no hay ventas cerradas.');
+}
+function pedListHtml(kind, sel) {
+  const D = kind === 'delivery', d = pedData(kind), n = d.prep.length + d.listo.length + d.camino.length;
+  return `<div class="fx-zt"><div class="fx-zones"><button type="button" class="fx-z on" tabindex="-1">${D ? 'Delivery' : 'Mostrador'}${n ? `<i class="fb busy">${n}</i>` : ''}</button></div>
+    <div class="fx-zt-r"><button type="button" class="fx-xm solid ${kind}" id="np">＋ Nuevo pedido</button></div></div>
+    <div class="fx-plan fx-lists" data-keep="map">${D ? '' : `<div class="pl-q">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 16)}<input id="ps" placeholder="Buscar por etiqueta" value="${esc(pedQ)}" autocomplete="off" aria-label="Buscar por etiqueta"></div>`}<div id="pl-secs">${pedSecs(kind, sel)}</div></div>`;
 }
 // Un pedido vacío (sin productos, cliente, número de app, nota ni pagos) no deja nada: se descarta al irse de él.
 function dropIfEmpty(id) {
   const o = id && DB.get('orders', id);
   if (o && o.estado === 'abierta' && o.tipo !== 'mesa' && !o.items.length && !(o.pagos || []).length && !o.nota && !o.ref && !o.cliente && !o.inbox) DB.del('orders', id);
 }
-function boardBind(el, sel) {
-  const s = settings();
-  $('#np', el).onclick = () => { dropIfEmpty(sel); nuevoPedido(); };
-  $('#vr', el).onclick = () => {
+function pedListBind(el, kind, sel) {
+  const s = settings(), D = kind === 'delivery';
+  $('#np', el).onclick = () => {
     dropIfEmpty(sel);
+    if (D) return nuevoPedido('delivery');
+    // Mostrador: abre el ticket vacío al toque, sin preguntar nada (después se carga el cliente desde ✎)
     const n = newOrder({ tipo: 'mostrador', canal: s.canales.includes('Mostrador') ? 'Mostrador' : (s.canales[0] || 'Mostrador'), etapa: 'nuevo', cliente: null });
     go('orden', n.id);
   };
-  $$('.ord', el).forEach(c => c.onclick = e => { if (!e.target.closest('[data-next],[data-trk]') && c.dataset.o !== sel) { dropIfEmpty(sel); go('orden', c.dataset.o); } });
-  $$('[data-next]', el).forEach(b => b.onclick = () => { const o = DB.get('orders', b.dataset.next); if (!o.items.length) { if (b.dataset.next !== sel) dropIfEmpty(sel); return go('orden', o.id); } advance(o); });
-  $$('[data-trk]', el).forEach(b => b.onclick = () => sendTrack(b.dataset.trk));
-  $$('[data-acc]', el).forEach(b => b.onclick = () => acceptOnline(DB.get('inbox', b.dataset.acc)));
-  $$('[data-rej]', el).forEach(b => b.onclick = () => ask('Rechazar pedido online', [{ name: 'motivo', label: 'Motivo (lo ve el cliente)', value: 'No podemos tomarlo ahora' }], v => DB.put('inbox', { ...DB.get('inbox', b.dataset.rej), estado: 'rechazado', motivo: v.motivo }), 'Rechazar'));
+  const bind = () => {
+    $$('.pr[data-o]', el).forEach(c => c.onclick = e => { if (!e.target.closest('[data-next],[data-trk]') && c.dataset.o !== sel) { dropIfEmpty(sel); go('orden', c.dataset.o); } });
+    $$('.pr.inb', el).forEach(c => c.onclick = e => { if (e.target.closest('button')) return; const id = c.dataset.ib, det = $(`.det[data-d="${id}"]`, el); ibOpen.has(id) ? ibOpen.delete(id) : ibOpen.add(id); det && det.classList.toggle('open', ibOpen.has(id)); });
+    $$('[data-next]', el).forEach(b => b.onclick = () => { const o = DB.get('orders', b.dataset.next); if (!o.items.length) { if (b.dataset.next !== sel) dropIfEmpty(sel); return go('orden', o.id); } advance(o); });
+    $$('[data-trk]', el).forEach(b => b.onclick = () => sendTrack(b.dataset.trk));
+    $$('[data-acc]', el).forEach(b => b.onclick = () => acceptOnline(DB.get('inbox', b.dataset.acc)));
+    $$('[data-rej]', el).forEach(b => b.onclick = () => ask('Rechazar pedido online', [{ name: 'motivo', label: 'Motivo (lo ve el cliente)', value: 'No podemos tomarlo ahora' }], v => DB.put('inbox', { ...DB.get('inbox', b.dataset.rej), estado: 'rechazado', motivo: v.motivo }), 'Rechazar'));
+  };
+  bind();
+  const ps = $('#ps', el);
+  if (ps) ps.oninput = () => { pedQ = ps.value; $('#pl-secs', el).innerHTML = pedSecs(kind, sel); bind(); };
 }
 // "Ir a pedido": barra gris arriba del panel (como "Ir a mesa" en el salón). Enter abre el pedido por número, nombre, teléfono o dirección.
 const gotoPedidoHtml = () => `<div class="fx-goto">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 16)}<input id="gop" placeholder="Ir a pedido (N° o nombre)" autocomplete="off" aria-label="Ir a pedido"></div>`;
@@ -389,10 +432,19 @@ function gotoPedidoBind(el, sel) {
     g.value = ''; if (o.id !== sel) { dropIfEmpty(sel); go('orden', o.id); }
   };
 }
-VIEWFN.pedidos = el => {
-  el.innerHTML = `<div class="fx"><section class="fx-map">${boardHtml(null)}</section><aside class="fx-side">${gotoPedidoHtml()}<div class="fx-none"><span>‹</span> Elegí un pedido</div></aside></div>`;
-  boardBind(el, null); gotoPedidoBind(el, null);
+// Mostrador express: venta al paso. Cada cajero tiene su venta abierta (se crea sola al entrar, y se descarta si se va sin cargar nada).
+VIEWFN.express = el => {
+  const mine = DB.list('orders').filter(o => o.express && o.estado === 'abierta' && o.por === ME.name).sort((a, b) => b.creado - a.creado)[0]
+    || newOrder({ tipo: 'mostrador', canal: s0().canales.includes('Mostrador') ? 'Mostrador' : (s0().canales[0] || 'Mostrador'), etapa: 'nuevo', cliente: null, express: true });
+  orderUI(el, mine, null);
 };
+const s0 = () => settings();
+const pedView = kind => el => {
+  el.innerHTML = `<div class="fx"><section class="fx-map">${pedListHtml(kind, null)}</section><aside class="fx-side">${gotoPedidoHtml()}<div class="fx-none"><span>‹</span> Elegí un pedido o creá uno nuevo</div></aside></div>`;
+  pedListBind(el, kind, null); gotoPedidoBind(el, null);
+};
+VIEWFN.delivery = pedView('delivery');
+VIEWFN.mostrador = pedView('mostrador');
 function advance(o) {
   const st = o.etapa || 'nuevo';
   let nx = FLOW[FLOW.indexOf(st) + 1];
@@ -451,7 +503,7 @@ function acceptOnline(i) {
 }
 
 /* ───────── pantalla de pedido / mesa ───────── */
-let fxDraft = null, cartaOpen = false, paxOpen = false, catSel = null, mobTab = 'carta', lastOrder = null, ordQ = '', ordFlash = null, ordOpen = null, ordWant = null, mobAuto = false;
+let xpQ = '', fxDraft = null, cartaOpen = false, paxOpen = false, catSel = null, mobTab = 'carta', lastOrder = null, ordQ = '', ordFlash = null, ordOpen = null, ordWant = null, mobAuto = false;
 const CCOL = ['#f2b800', '#d6422f', '#2f8f5b', '#2b6cb0', '#e8791d', '#7a4fb5', '#1f9aa8', '#c2487b']; // un color por categoría: se ubican de un vistazo
 // Opciones de un renglón del ticket (grupos modificadores). Se eligen ahí mismo, debajo del producto, sin abrir otra pantalla.
 // Cada opción se puede elegir varias veces (Happy hour = 2 cervezas, pueden ser iguales); tope del grupo = max, tope por opción = opts[].max.
@@ -497,6 +549,7 @@ VIEWFN.orden = el => {
 function orderUI(el, o, P) {
   const PANEL = !!P; // panel de una mesa dentro del salón
   const BOARD = !PANEL && o.estado === 'abierta' && o.tipo !== 'mesa'; // mostrador / delivery / apps: el mismo panel, con el tablero de pedidos a la izquierda
+  const EXPR = BOARD && !!o.express; // mostrador express: grilla de productos a la izquierda y la venta a la derecha
   const FX = PANEL || BOARD;
   if (BOARD) ordWatch = o.id;
   // el pedido de una mesa libre recién se crea cuando se carga algo (primer producto, personas, nota...): mirar mesas no deja pedidos vacíos
@@ -588,7 +641,7 @@ function orderUI(el, o, P) {
       <button type="button" class="fx-open" id="fopen" ${+fxDraft.pax > 0 ? '' : 'disabled'}>Abrir mesa</button>${(settings().extras || []).find(x => x.n === P.mesa) ? `<button type="button" class="fx-join" id="fjoin">Juntar de nuevo con la mesa ${esc((settings().extras || []).find(x => x.n === P.mesa).from)}</button>` : ''}</form>`;
   const ETAPA = { nuevo: 'Nuevo', cocina: 'En preparación', listo: 'Listo', camino: 'En camino', entregado: 'Entregado' };
   const fxHead = BOARD
-    ? `<div class="fx-head ordh ${o.etapa === 'listo' ? 'free' : o.etapa === 'camino' ? 'bill' : 'busy'}"><button type="button" class="fx-back only-narrow" id="back" aria-label="Volver a los pedidos">‹ Pedidos</button><b>${esc((o.canal || 'Pedido').toUpperCase())} #${esc(o.num)}</b><span class="fx-et">${esc(ETAPA[o.etapa || 'nuevo'] || '')}</span></div>`
+    ? `<div class="fx-head ordh ${o.etapa === 'listo' ? 'free' : o.etapa === 'camino' ? 'bill' : 'busy'}"><button type="button" class="fx-back only-narrow" id="back" aria-label="${EXPR ? 'Volver a los productos' : 'Volver a los pedidos'}">${EXPR ? '‹ Productos' : '‹ Pedidos'}</button><b>${EXPR ? 'MOSTRADOR EXPRESS' : esc((o.canal || 'Pedido').toUpperCase())} #${esc(o.num)}</b><span class="fx-et">${esc(ETAPA[o.etapa || 'nuevo'] || '')}</span></div>`
     : `<div class="fx-head ${stCls}"><button type="button" class="fx-back only-narrow" id="back" aria-label="Volver a las mesas">‹ Mesas</button><b>MESA ${esc(P ? P.mesa : '')}</b></div>`;
   const cli = o.cliente || {};
   const fxSaleHtml = () => `<div class="fx-sale"><b>VENTA ${esc(o.num)}</b><span class="fx-sp"></span>
@@ -608,7 +661,14 @@ function orderUI(el, o, P) {
       <div class="fx-items">${o.items.map((it, i) => fxLineHtml(it, i)).join('') || `<p class="fx-vacio">Sin productos: buscá arriba o tocá +</p>`}</div></div>
     <div class="fx-tot">${c.desc || o.envio || o.propina || c.pagado ? `<div class="fx-sub">${c.desc ? `<div><span>Descuento ${o.desc.tipo === '%' ? o.desc.v + '%' : ''}</span><span>−${money(c.desc)}</span></div>` : ''}${o.envio ? `<div><span>Envío ${esc(o.zona || '')}</span><span>${money(o.envio)}</span></div>` : ''}${o.propina ? `<div><span>Propina</span><span>${money(o.propina)}</span></div>` : ''}${c.pagado ? `<div><span>Pagado</span><span>${money(c.pagado)}</span></div>` : ''}</div>` : ''}<div class="fx-big"><span>${c.pagado && c.resta > 0 ? 'Falta:' : 'Total:'}</span><b>${money(c.pagado && c.resta > 0 ? c.resta : c.total)}</b></div></div>
     <div class="fx-foot">${pend ? `<button type="button" class="fx-send" id="send">Confirmar pedido (${pend})</button>` : ''}<button type="button" class="fx-disc" id="desc" ${can('desc') ? '' : 'disabled'}>% Aplicar descuento${o.desc ? ' ✓' : ''}</button>${can('cobrar') ? `<button type="button" class="fx-close" id="cobrar" ${o.items.length ? '' : 'disabled'}>${BOARD ? 'Cobrar ' + money(c.resta) : 'Cerrar mesa ' + esc(P ? P.mesa : '')}</button>` : ''}</div>`;
-  const fxHtml = !FX ? '' : `<div class="fx has-sel"><section class="fx-map">${PANEL ? P.mapInner : boardHtml(o.id)}</section><aside class="fx-side">${PANEL ? P.gotoHtml : gotoPedidoHtml()}${fxHead}${o.id ? fxSaleHtml() : fxFormHtml()}</aside></div>`;
+  // mostrador express: categorías como botones de colores, buscador y productos (tocar uno lo suma a la venta de la derecha)
+  const xpTitle = () => catSel === 'fav' ? 'Favoritos' : (cname.get(catSel) || '');
+  const expressHtml = () => `<div class="fx-zt"><div class="fx-zones"><button type="button" class="fx-z on" tabindex="-1">Mostrador express</button></div>
+    <div class="fx-zt-r"><button type="button" class="fx-xm solid express" id="np" ${o.items.length ? '' : 'disabled'} title="Deja esta venta abierta en Mostrador y empieza otra">＋ Nuevo pedido</button></div></div>
+    <div class="fx-plan xp" data-keep="map"><div class="xp-q">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 16)}<input id="xq" placeholder="Buscar producto o código" value="${esc(xpQ)}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Buscar producto o código"></div>
+      <div class="xp-cats" role="group" aria-label="Categorías">${(fav.length ? [{ id: 'fav', name: 'Favoritos', c: '#f15d64' }] : []).concat(cats.filter(ct => prods.some(p => p.cat === ct.id)).map(ct => ({ id: ct.id, name: ct.name, c: ccol.get(ct.id) }))).map(ct => `<button type="button" class="xp-cat ${catSel === ct.id ? 'on' : ''}" data-xc="${esc(ct.id)}" style="--c:${ct.c}">${esc(ct.name)}</button>`).join('')}</div>
+      <h4 class="xp-h" id="xph"></h4><div class="xp-grid" id="xpg" data-keep="xpg"></div></div>`;
+  const fxHtml = !FX ? '' : `<div class="fx ${EXPR && mobTab !== 'ticket' ? '' : 'has-sel'}"><section class="fx-map">${PANEL ? P.mapInner : EXPR ? expressHtml() : pedListHtml(listOf(o), o.id)}</section><aside class="fx-side">${PANEL ? P.gotoHtml : EXPR ? '' : gotoPedidoHtml()}${fxHead}${o.id ? fxSaleHtml() : fxFormHtml()}</aside>${EXPR ? `<button type="button" class="mob-toggle" id="mobx">${mobTab === 'ticket' ? '← Volver a los productos' : `Ver pedido · ${sum(o.items, i => i.q)} · ${money(c.total)}`}</button>` : ''}</div>`;
   el.innerHTML = FX ? fxHtml : `<div class="order ${mobTab === 'ticket' ? 'show-ticket' : ''}">
     <section class="carta" data-keep="carta">${`
       <div class="bar tight"><button class="btn ghost sm" id="back">← Volver</button><h2>${esc(orderLabel(o))}</h2></div>
@@ -660,9 +720,10 @@ function orderUI(el, o, P) {
       if (r && r.estado === 'sentada') DB.put('reservas', { ...r, estado: 'confirmada' });
     }
     if (o.tipo !== 'mesa') dropIfEmpty(o.id);
-    go(o.tipo === 'mesa' ? 'salon' : 'pedidos');
+    go(listOf(o));
   };
-  if ($('#back')) $('#back').onclick = PANEL ? () => go('salon') : backPage;
+  if ($('#back')) $('#back').onclick = PANEL ? () => go('salon') : EXPR ? () => { mobTab = 'carta'; render(); } : backPage;
+  if ($('#mobx')) $('#mobx').onclick = () => { mobTab = mobTab === 'ticket' ? 'carta' : 'ticket'; render(); };
   if ($('#mobt')) $('#mobt').onclick = PANEL ? () => { cartaOpen = false; render(); } : () => { mobTab = mobTab === 'carta' ? 'ticket' : 'carta'; mobAuto = false; render(); };
   const save = patch => DB.put('orders', { ...curO(), ...patch });
 
@@ -725,6 +786,23 @@ function orderUI(el, o, P) {
   };
   const paintHi = () => $$(FX ? '.qr' : '.prod', FX ? res : grid).forEach((b, i) => { b.classList.toggle('hi', i === hi); i === hi && b.scrollIntoView({ block: 'nearest' }); });
   const pick = p => { if (!p) return; ordQ = ''; q.value = ''; hi = -1; if (FX) drawProds(); addProduct(p); };
+  // mostrador express: la grilla de la izquierda
+  const expressBind = () => {
+    const xq = $('#xq', el), xg = $('#xpg', el), xh = $('#xph', el);
+    const drawXp = () => {
+      const t = xq.value.trim(), srch = !!sk(t);
+      const l = srch ? search(t).slice(0, 60) : (catSel === 'fav' ? fav : prods.filter(p => p.cat === catSel));
+      xh.textContent = (srch ? 'Resultados' : xpTitle()) + ' (' + l.length + ')';
+      xg.innerHTML = l.map(p => `<button type="button" class="xp-p ${sinStock(p) ? 'out' : ''} ${pendQ.get(p.id) ? 'in' : ''}" data-xp="${p.id}" style="--c:${ccol.get(p.cat) || '#9a9a9a'}"><b>${esc(p.name)}</b><span>${money(p.price)}</span>${pendQ.get(p.id) ? `<i>${pendQ.get(p.id)}</i>` : ''}</button>`).join('') || `<p class="muted pnone">${srch ? 'No hay «' + esc(t) + '» en la carta' : 'Sin productos en esta categoría'}</p>`;
+      $$('.xp-p', xg).forEach(b => b.onclick = () => { xpQ = ''; xq.value = ''; pick(DB.get('prods', b.dataset.xp)); });
+    };
+    xq.oninput = () => { xpQ = xq.value; drawXp(); };
+    xq.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const b = $('.xp-p', xg); if (b) b.click(); } else if (e.key === 'Escape' && xq.value) { xq.value = ''; xpQ = ''; drawXp(); } };
+    $$('[data-xc]', el).forEach(b => b.onclick = () => { catSel = b.dataset.xc; xq.value = ''; xpQ = ''; $$('[data-xc]', el).forEach(x => x.classList.toggle('on', x === b)); drawXp(); xg.scrollTop = 0; });
+    $('#np', el).onclick = () => { if (!o.items.length) return; xpQ = ''; newOrder({ tipo: 'mostrador', canal: 'Mostrador', etapa: 'nuevo', cliente: null, express: true }); };
+    drawXp();
+    if (!document.querySelector('.modal-bg') && matchMedia('(pointer:fine)').matches) { xq.focus(); try { xq.setSelectionRange(xq.value.length, xq.value.length); } catch { } }
+  };
   q.value = ordQ; if (ordQ) hi = 0;
   q.oninput = () => { ordQ = q.value; hi = sk(q.value) ? 0 : -1; drawProds(); };
   q.onkeydown = e => {
@@ -915,18 +993,18 @@ function orderUI(el, o, P) {
   }, 'Mover'));
   $('#anular') && ($('#anular').onclick = () => {
     const cur = curO();
-    if (!cur.items.length) { DB.del('orders', o.id); return go(o.tipo === 'mesa' ? 'salon' : 'pedidos'); }
+    if (!cur.items.length) { DB.del('orders', o.id); return go(listOf(o)); }
     if (!can('anular')) return toast('Solo el encargado puede anular', 1);
     ask('Anular ' + orderLabel(cur), [{ name: 'motivo', label: 'Motivo', ph: 'Ej: se fueron, error de carga' }], v => {
       DB.put('orders', { ...cur, estado: 'anulada', motivo: v.motivo || 'Sin motivo', anuladaPor: ME.name, cerrado: Date.now() });
       DB.list('kds').filter(k => k.orderId === cur.id && k.estado === 'pendiente').forEach(k => DB.put('kds', { ...k, estado: 'anulado' }));
       syncInbox(cur, 'rechazado');
-      go(o.tipo === 'mesa' ? 'salon' : 'pedidos');
+      go(listOf(o));
     }, 'Anular');
   });
   $('#cobrar') && ($('#cobrar').onclick = () => cobrar(o.id));
   if (FX) {
-    if (PANEL) P.bindMap(); else { boardBind(el, o.id); gotoPedidoBind(el, o.id); }
+    if (PANEL) P.bindMap(); else if (EXPR) expressBind(); else { pedListBind(el, listOf(o), o.id); gotoPedidoBind(el, o.id); }
     $('#plus').onclick = () => openAdd();
     $$('[data-fp]', el).forEach(b => b.onclick = () => pick(DB.get('prods', b.dataset.fp)));
     $('#paxe') && ($('#paxe').onclick = askPax);
@@ -969,7 +1047,7 @@ function cobrar(id, entregar) {
   const bad0 = ordFalta(o0);
   if (bad0) { ordWant = bad0.id; toast(`Falta elegir las opciones de ${bad0.n}`, 1); let rid = null; try { rid = route.id && decodeURIComponent(route.id); } catch { }
     if ((route.v === 'orden' && route.id === id) || (route.v === 'salon' && o0.tipo === 'mesa' && rid === o0.mesa)) { if (route.v === 'salon') ordFlash = bad0.id; else ordOpen = bad0.id; render(); } else go('orden', id); return; }
-  if (o0.items.some(i => !i.sent) && o0.tipo === 'mesa') sendKitchen(o0);
+  if (o0.items.some(i => !i.sent) && (o0.tipo === 'mesa' || o0.express)) sendKitchen(o0);
   const s = settings();
   const prev = (o0.pagos || []).length;
   let pagos = (o0.pagos || []).slice();
@@ -1061,11 +1139,11 @@ function cobrar(id, entregar) {
       if (t.resta < 0) { const ef = pagos.slice(prev).find(p => /efectivo/i.test(p.medio)); if (ef) { ef.vuelto = -t.resta; ef.monto += t.resta; } else return toast('El monto supera el total', 1); }
       const fin = { ...cur, pagos, cajaId: caja.id, cobro: ME.name };
       close();
-      if (cur.tipo === 'mesa' || entregar || cur.etapa === 'entregado' || (cur.etapa === 'listo' && !cur.cliente?.dir)) { finalizeOrder({ ...fin, etapa: cur.tipo === 'mesa' ? undefined : 'entregado' }); }
+      if (cur.tipo === 'mesa' || cur.express || entregar || cur.etapa === 'entregado' || (cur.etapa === 'listo' && !cur.cliente?.dir)) { finalizeOrder({ ...fin, etapa: cur.tipo === 'mesa' ? undefined : 'entregado' }); }
       else DB.put('orders', fin);
       if (local.get('autoTicket') !== false) queuePrint(ticketHTML(DB.get('orders', id)), 'ticket');
       toast('Cobrado' + (pagos.find(p => p.vuelto) ? ' · vuelto ' + money(pagos.find(p => p.vuelto).vuelto) : ''));
-      if (cur.tipo === 'mesa') go('salon'); else if (route.v === 'orden' && route.id === id) go('pedidos'); // mostrador / delivery: de vuelta al tablero
+      if (cur.tipo === 'mesa') go('salon'); else if (route.v === 'orden' && route.id === id) go(listOf(cur)); // mostrador / delivery: de vuelta a la lista
     };
     draw();
   });

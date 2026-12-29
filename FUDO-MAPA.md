@@ -155,3 +155,13 @@ Ivan: seguir con "Mostrador y delivery con el panel del salón". La comanda sale
 - Los pedidos **ya cerrados** (cobrados, desde Ventas) siguen en pantalla completa con "Reimprimir ticket" y "Reabrir".
 - El menú de arriba marca "Pedidos" (antes marcaba "Salón") cuando se está en un pedido de mostrador o delivery.
 - Pruebas: `t_board` (35), `t_order` reescrito para el panel (48), y adaptados `t_ped`, `t_ux`, `t_flow`.
+
+## Un solo ítem "Salón" con pestañas, como Fudo (29/12)
+Fudo agrupa lo que se atiende en el momento en un solo ítem del menú con una barra oscura: **Mesas | Delivery | Mostrador | Mostrador express | Reservas**. Morfi hace lo mismo:
+- Menú: `Salón` (con aviso rojo si hay pedidos online por aceptar). Ya no hay "Pedidos" ni "Reservas" sueltos. La barra de pestañas (`.grpbar`) aparece en esas 5 rutas y en `#orden/<id>` (marca Delivery, Mostrador o Express según el pedido).
+- Rutas: `#salon`, `#delivery`, `#mostrador`, `#express`, `#reservas`. El viejo `#pedidos` redirige a Delivery (o a Mostrador si lo único pendiente es un retiro).
+- Permisos: no cambian. `delivery`, `mostrador` y `express` usan el permiso `pedidos` (`ROUTE_PERM` en core.js); cada pestaña se muestra solo si el rol tiene su permiso, y con una sola pestaña no se dibuja la barra.
+- **Delivery** (copia de Fudo): tablas apiladas PENDIENTES (pedidos online por aceptar: Rechazar / Aceptar, el detalle se despliega al tocar la fila) → EN PREPARACIÓN (naranja, con "Hace N min.") → LISTO PARA ENTREGAR (azul) → EN CAMINO (verde, solo si hay). La flecha azul avanza la etapa (pide repartidor al despachar). "＋ Nuevo pedido" abre el alta con los canales de reparto.
+- **Mostrador**: PENDIENTE (retiros online) / EN CURSO / A ENTREGAR / CERRADAS (ÚLTIMAS 5), con "Buscar por etiqueta". "＋ Nuevo pedido" abre el ticket vacío al toque.
+- **Mostrador express**: venta al paso. Izquierda: buscador, categorías como botones de colores (Favoritos primero) y productos; derecha: el mismo panel de venta. Tocar un producto lo suma (sin pasos de más). "Confirmar pedido" manda la comanda; "Cobrar" cierra la venta en el acto. Cada cajero tiene su venta express abierta (se crea al entrar y se descarta si se va sin cargar nada); "＋ Nuevo pedido" deja la actual abierta (queda en Mostrador › En curso) y empieza otra.
+- Click en una fila abre el panel de la derecha (el de siempre) y la lista queda a la izquierda con la fila marcada.

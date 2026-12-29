@@ -794,3 +794,71 @@ tr.grp-h td{background:var(--bg3);padding:6px 12px;font-size:12px;text-transform
 .fx-head .fx-et{margin-left:auto;font-size:12px;font-weight:700;letter-spacing:.04em;background:rgba(0,0,0,.22);border-radius:3px;padding:4px 9px;text-transform:uppercase}
 .fx-head.ordh.free .fx-et{background:rgba(0,0,0,.18)}
 .fx-info .dir{display:block;color:#555;margin-top:2px}
+
+/* ───────── Salón: pestañas Mesas / Delivery / Mostrador / Mostrador express / Reservas (como Fudo) ───────── */
+.grpbar{flex:none;z-index:7}
+.subbar a{display:flex;align-items:center;gap:7px;border:0;border-radius:6px 6px 0 0;background:transparent;color:#d4d4cc;padding:9px 18px;font-weight:700;font-size:13px;cursor:pointer;margin:0;white-space:nowrap;text-decoration:none}
+.subbar a:hover{color:#fff;background:rgba(255,255,255,.09)}
+.subbar a.on{background:var(--bg);color:var(--tx)}
+.subbar a .badge{position:static;margin:0}
+
+/* ───────── Delivery y Mostrador: listas apiladas por etapa ───────── */
+.fx-xm.solid.delivery{background:#e8791d;border-color:#e8791d;color:#fff}.fx-xm.solid.delivery:hover{background:#d96d14}
+.fx-xm.solid.mostrador,.fx-xm.solid.express{background:#1b1b1b;border-color:#1b1b1b;color:#fff}.fx-xm.solid.mostrador:hover,.fx-xm.solid.express:hover{background:#000}
+.fx-xm:disabled{opacity:.45;cursor:not-allowed}
+.fx-lists{display:flex;flex-direction:column;gap:20px;padding:16px 20px 28px}
+.pl-q{display:flex;align-items:center;gap:8px;background:#e6e6e6;padding:9px 12px;border-radius:3px;color:#666}
+.pl-q input{flex:0 1 260px;height:30px;border:1px solid #cfcfcf;border-radius:3px;padding:0 9px;background:#fff;color:#222;font:inherit;font-size:13px}
+.pl-q input:focus{outline:2px solid var(--acc)}
+.pl-sec h3{margin:0 0 7px;font-size:12.5px;letter-spacing:.05em;font-weight:700;color:#222}
+.pl-sec h3 i{font-style:normal;letter-spacing:0;margin-right:3px}
+.pl-sec.prep h3{color:#e8791d}.pl-sec.listo h3{color:#2f6fd0}.pl-sec.camino h3{color:#0d8a73}
+.pl-w{background:#fff;border:1px solid #e0e0e0;overflow-x:auto;color:#222}
+.pl-t{width:100%;border-collapse:collapse;font-size:12.5px}
+.pl-t th{background:#f0f0f0;color:#6b6b6b;font-weight:500;text-align:left;padding:8px 10px;white-space:nowrap}
+.pl-t td{padding:11px 10px;border-top:1px solid #ececec;vertical-align:middle}
+.pl-t th.r,.pl-t td.r{text-align:right}
+.pl-t td.ac{text-align:right;white-space:nowrap}.pl-t td.ac>*{margin-left:6px}
+.pl-t .none td{text-align:center;color:#8c8c8c;font-size:12px;padding:15px;border-left:0}
+.pl-t .id{font-weight:700}.pl-t .dir{min-width:170px}
+.pl-t .tm.late{color:#cc3333;font-weight:700}
+.pl-t tr.pr{cursor:pointer}
+.pl-t tr.pr td:first-child{border-left:4px solid transparent}
+.pl-t tr.pr:hover td{background:#fffaf0}
+.pl-t tr.pr.sel td{background:#fff3c4}
+.pl-sec.prep th{background:#ffc489;color:#7a3f0a}.pl-sec.prep tr.pr td{background:#fff3e6}.pl-sec.prep tr.pr td:first-child{border-left-color:#e8791d}
+.pl-sec.listo th{background:#9ec6f8;color:#1d4f96}.pl-sec.listo tr.pr td:first-child{border-left-color:#428df1}
+.pl-sec.camino th{background:#9fdacd;color:#0b5a4a}.pl-sec.camino tr.pr td:first-child{border-left-color:#38ae93}
+.pl-sec.pend tr.pr td:first-child{border-left-color:#cc3333}
+.pl-sec.cerr tr.pr td:first-child{border-left-color:#38ae93}
+.pl-sec.prep tr.pr:hover td,.pl-sec.prep tr.pr.sel td{background:#ffe6cc}
+.pl-t td.st.ok{color:#2f8f5b}
+.pl-t .xtag{margin-left:6px;font-style:normal;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:#1b1b1b;color:#fff;border-radius:2px;padding:1px 5px}
+.pl-go{width:34px;height:28px;border:0;border-radius:3px;background:#6aa7f0;color:#fff;font-size:17px;line-height:1;cursor:pointer;font-weight:700}.pl-go:hover{filter:brightness(.92)}.pl-go.ok{background:#38ae93}
+.pl-lnk{border:1px solid #bbb;background:#fff;color:#444;border-radius:3px;height:28px;padding:0 9px;font:700 11.5px var(--font);cursor:pointer}.pl-lnk:hover{background:#f2f2f2}
+.pl-yes,.pl-no{height:28px;padding:0 11px;border-radius:3px;font:700 12px var(--font);cursor:pointer}
+.pl-yes{border:0;background:#38ae93;color:#fff}.pl-yes:hover{filter:brightness(.93)}
+.pl-no{border:1px solid #d9a5a5;background:#fff;color:#b3261e}.pl-no:hover{background:#fdf0f0}
+.pl-t tr.det{display:none}.pl-t tr.det.open{display:table-row}
+.pl-t tr.det td{background:#fffdf5;color:#444;padding:10px 14px 14px 18px;line-height:1.5}
+.pl-t tr.det .muted{color:#777;margin-top:4px}.pl-t tr.det .nota{color:#b3261e;margin-top:4px}
+@media (max-width:1100px){.pl-t .hm{display:none}}
+
+/* ───────── Mostrador express: categorías como botones de colores y productos ───────── */
+.xp{display:flex;flex-direction:column;gap:12px;padding:14px 16px 24px}
+.xp-q{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #d8d8d8;border-radius:3px;padding:0 11px;color:#777;height:42px;flex:none}
+.xp-q input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:14px;color:#222;height:100%}
+.xp-q:focus-within{outline:2px solid var(--acc)}
+.xp-cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.xp-cat{border:1px solid #dcdcdc;border-left:6px solid var(--c);background:#fff;color:#222;border-radius:3px;padding:12px 10px;min-height:52px;font:700 11.5px var(--font);text-transform:uppercase;cursor:pointer;text-align:center;letter-spacing:.02em;display:flex;align-items:center;justify-content:center}
+.xp-cat:hover{background:#fffaf0}
+.xp-cat.on{border-color:#f15d64;border-left-color:#f15d64;background:#fdeceb}
+.xp-h{margin:4px 0 0;font-size:13px;color:#333;font-weight:700}
+.xp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.xp-p{position:relative;text-align:left;border:1px solid #dcdcdc;border-left:5px solid var(--c);background:#fff;color:#222;border-radius:3px;padding:10px 12px 9px;cursor:pointer;display:flex;flex-direction:column;gap:6px;font-family:var(--font);min-height:64px}
+.xp-p b{font-size:12.5px;text-transform:uppercase;font-weight:700;line-height:1.25}
+.xp-p span{font-size:12.5px;color:#555}
+.xp-p i{position:absolute;top:6px;right:6px;background:#f15d64;color:#fff;border-radius:9px;font-style:normal;font-size:11px;font-weight:700;min-width:20px;text-align:center;padding:1px 6px}
+.xp-p:hover{background:#fffaf0}.xp-p:active{transform:scale(.98)}.xp-p.out{opacity:.5}
+@media (max-width:760px){.xp-cats{grid-template-columns:repeat(2,1fr)}.xp-grid{grid-template-columns:repeat(2,1fr)}.xp{padding-bottom:90px}.fx-lists{padding:12px 10px 24px}}
+#pl-secs{display:flex;flex-direction:column;gap:22px}
