@@ -165,3 +165,31 @@ Fudo agrupa lo que se atiende en el momento en un solo ítem del menú con una b
 - **Mostrador**: PENDIENTE (retiros online) / EN CURSO / A ENTREGAR / CERRADAS (ÚLTIMAS 5), con "Buscar por etiqueta". "＋ Nuevo pedido" abre el ticket vacío al toque.
 - **Mostrador express**: venta al paso. Izquierda: buscador, categorías como botones de colores (Favoritos primero) y productos; derecha: el mismo panel de venta. Tocar un producto lo suma (sin pasos de más). "Confirmar pedido" manda la comanda; "Cobrar" cierra la venta en el acto. Cada cajero tiene su venta express abierta (se crea al entrar y se descarta si se va sin cargar nada); "＋ Nuevo pedido" deja la actual abierta (queda en Mostrador › En curso) y empieza otra.
 - Click en una fila abre el panel de la derecha (el de siempre) y la lista queda a la izquierda con la fila marcada.
+
+## 3D "Desde la caja" (29/12)
+El plano 3D de "El local" dejó de ser una maqueta que se gira: es una vista en perspectiva como si la compu tuviera una cámara trasera apuntando al salón desde la caja (`local3d.js`, modo `cam`, parámetros en `Local3D.HOME`: posición, giro, inclinación y apertura).
+- Se arrastra (o flechas ◀ ▶) para mirar a los costados (±125°); "Centrar" vuelve a la posición de la caja. El giro se recuerda.
+- Las mesas se pintan con los mismos colores que el plano plano (libre / ocupada / cuenta / reservada); tocar una mesa abre su pedido. Las mesas que quedan fuera de cuadro aparecen como etiquetas ◀ / ▶.
+- De noche (20 a 7 h) cambia el cielo y la calle. Pruebas: `t_cam` (26).
+
+## Ventas como Fudo (29/12)
+Ventas es un solo ítem con 4 pestañas (barra oscura) y, en las 4, lista a la izquierda y **panel de detalle a la derecha** (en el celu el detalle reemplaza a la lista, con flecha para volver). Código: `v-gestion.js` (`VIEWFN.ventas`, `vHist`, `vMov`, `vArq`, `vDesc`); estilos `.vd*` / `.dp-*` / `.vsum`.
+- **Historial**: período (Hoy / Ayer / 7 días / Este mes / Mes anterior + fechas), filtros Turno · Estado · Tipo de venta · Cam/Rep · Medio de pago · Mesa + buscador. Resumen: Ventas, Promedio por venta, Personas, Promedio por persona, Total y "MÁS INFO" (por medio, por tipo, descuentos, propinas, envíos, anuladas). Panel VENTA: hora inicio/cierre, creada por, cerrada por (`cerroPor`, se guarda al cobrar), tipo, estado, mesa, personas, camarero, ADICIONES, total, PAGOS, PROPINAS; botones imprimir ticket y abrir la venta. Se puede abrir o cerrar caja desde acá. Falta la facturación (hasta ARCA).
+- **Movimientos de caja**: ingresos y retiros/gastos en efectivo; "+ Nuevo movimiento" (global `movCaja`) deja elegir el tipo y, si es un gasto, la categoría: se crea el gasto enlazado (`moveId` ↔ `gastoId`; borrar uno borra el otro).
+- **Arqueos de caja**: cada caja con $ Sistema, $ Usuario y diferencia; la abierta se cierra desde el panel (global `cerrarCajaDlg`, con arqueo ciego); la cerrada muestra el resumen imprimible.
+- **Descuentos**: ventas con descuento (valor, motivo, quién lo aplicó, monto descontado).
+- Pruebas: `t_ventas` (34), `t_ventas2` (28).
+
+## Gastos como Fudo (29/12)
+El ítem del menú pasa a llamarse **Gastos** (ruta `#compras`, sin cambios) con pestañas **Gastos | Categorías de gastos | Compras | Proveedores**. Código: `v-admin.js` (`VIEWFN.compras`, `gHist`, `editGasto`, `importGastos`, `gCatsTab`, `gComprasTab`, `gProvsTab`).
+- **Gastos**: interruptor Arqueo / Fecha (por caja o por período); "Tipo de fecha" (del gasto o de registro); filtros Proveedor · Categoría · Medio de pago · Tipo de comprobante + buscador; Registros y Total (+ "MÁS INFO" por categoría y medio); tabla Fecha de registro, Fecha, Proveedor, Categoría, Comentario, Importe; panel GASTO (creado por, fechas, importe, proveedor, categoría, comentario, MÁS DATOS con tipo y N° de comprobante, PAGOS, DETALLE DE MERCADERÍA, borrar y editar). Exportar e Importar CSV (importes y fechas en formato argentino, categorías nuevas se agregan solas).
+- **Nuevo gasto**: Fecha*, Importe*, Proveedor, Categoría, Comentario, Más datos (comprobante), **Pagos** (uno o varios; deben sumar el importe; "Usar en arqueo" para efectivo, que crea el egreso en la caja abierta y lo mantiene al editar) y Detalle de mercadería. Modelo nuevo: `creado`, `pagos[{medio,monto,caja}]`, `comp{tipo,num}`, `items[{n,qty,p}]`, `cajaId`, `moveId`; los gastos viejos (un solo `medio`) se leen igual.
+- **Categorías de gastos**: alta, renombrar (actualiza los gastos) y borrar si no se usa; es la misma lista de Ajustes.
+- Falta: "Subir comprobante" con lectura automática (IA).
+- Pruebas: `t_gastos` (46); `t_compra` ahora entra por la pestaña Compras.
+
+## 3D "Vista general" (29/12, tarde)
+- Ivan: la vista "Desde la caja" quedaba muy apretada; quiere el mapa grande, realista **y** con lo de plano (todas las mesas a la vista). Ahora la vista 3D abre en **Vista general** (cámara `mode:'top'` en `local3d.js`, preset `Local3D.TOP`): el local real (piso, paredes, muebles, mural) visto desde arriba en perspectiva, con las paredes cercanas bajadas a un borde bajo para que se vea todo, todas las mesas con etiqueta (nunca como aviso al costado) y el mapa ocupando todo el ancho/alto disponible.
+- Botones arriba a la derecha del mapa: **Vista general | Desde la caja** (se guarda en `local.get('l3View')`) y **↻ Girar** (cuartos de vuelta 90 → 180 → −90 → 0, guardado en `l3Top`; en el celu el plano es vertical y Girar alterna 0/180).
+- No se arrastra en la vista general (solo tocar una mesa). La leyenda de colores va encima del mapa (`.ar-leg`).
+- Clase del contenedor: `.ar.real.cam.ovw` (ojo: NO llamarla `.top`, choca con la barra superior `.top`). Tests: `t_top.py` (36 checks) y `t_cam.py` (ahora entra primero a "Desde la caja").

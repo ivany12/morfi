@@ -25,6 +25,9 @@
   const camAt = (pos, yaw, pitch) => { const a = yaw * Math.PI / 180, b = pitch * Math.PI / 180; mkCam(pos, [pos[0] - Math.sin(a) * Math.cos(b), pos[1] - Math.cos(a) * Math.cos(b), pos[2] + Math.sin(b)]); };
   // la compu de la caja con su "cámara trasera": arriba del monitor, mirando al salón y a la puerta
   const HOME = { pos: [1.5, 4.55, 2.15], yaw: -10, pitch: -22, hfov: 88, vw: 1000, vh: 620 };
+  // vista general: cámara alta mirando al salón entero (con la vereda), paredes cercanas "cortadas" como una maqueta.
+  // yaw 90 = la puerta queda a la izquierda y el fondo (cocina) a la derecha; 0 / 180 / -90 giran el plano de a cuartos.
+  const TOP = { mode: 'top', yaw: 90, pitch: -62, target: [2.2, 2.15, .2], dist: 16.6, distP: 21.5, hfov: 34, vw: 1000, vh: 620 };
   const sh = (hex, k) => '#' + [1, 3, 5].map(i => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k))).toString(16).padStart(2, '0')).join('');
   const cols = c => typeof c === 'string' ? { t: c, f: sh(c, .76), l: sh(c, .6), r: sh(c, .66), b: sh(c, .5) } : c;
   const rnd = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -42,8 +45,15 @@
   const usable = zonas => zonas.some(z => Array.isArray(z.tables) && z.tables.filter(t => placed(t.n)).length >= 5);
 
   function scene({ info, accent, selT, armed, cam }) {
-    const camMode = !!cam, CV = camMode ? { ...HOME, ...cam } : null;
-    if (camMode) { camAt(CV.pos, CV.yaw, CV.pitch); F = (CV.vw / 2) / Math.tan(CV.hfov * Math.PI / 360); } else { CAM = ORBIT; F = F0; }
+    const camMode = !!cam, top = camMode && cam.mode === 'top', CV = camMode ? { ...(top ? TOP : HOME), ...cam } : null;
+    if (camMode) {
+      let pos = CV.pos;
+      if (top) {
+        const a = CV.yaw * Math.PI / 180, b = CV.pitch * Math.PI / 180, d = CV.dist_ || (Math.abs(Math.sin(a)) > .5 ? CV.dist : CV.distP), f = [-Math.sin(a) * Math.cos(b), -Math.cos(a) * Math.cos(b), Math.sin(b)];
+        pos = [CV.target[0] - d * f[0], CV.target[1] - d * f[1], CV.target[2] - d * f[2]];
+      }
+      camAt(pos, CV.yaw, CV.pitch); F = (CV.vw / 2) / Math.tan(CV.hfov * Math.PI / 360);
+    } else { CAM = ORBIT; F = F0; }
     const dep = (x, y, z) => (x - CAM.p[0]) * CAM.f[0] + (y - CAM.p[1]) * CAM.f[1] + (z - CAM.p[2]) * CAM.f[2];   // profundidad delante de la cámara
     // recorta un polígono contra el plano cercano (solo en primera persona: la cámara está adentro del local)
     const clip = pts => {
@@ -141,29 +151,29 @@
 
     /* ───── paredes ───── */
     const WT = .16, cap = '#cfd2d4';
-    let walls = '';
+    let wR = '', wL = '', wB = '';
     // derecha (mural): cara interna blanca
-    walls += box(W, 0, 0, W + WT, L, H, { t: cap, f: '#d5d8da', l: '#eceff1', r: '#cfd2d4', b: '#cfd2d4' });
+    wR += box(W, 0, 0, W + WT, L, H, { t: cap, f: '#d5d8da', l: '#eceff1', r: '#cfd2d4', b: '#cfd2d4' });
     // izquierda: azulejos / pared negra con el neón / pared amarilla
     const LW = [[0, 2.2, '#9db0ab'], [2.2, 3.95, '#141416'], [3.95, L, '#d7a900']];
-    LW.forEach(([a, b, c]) => { walls += box(-WT, a, 0, 0, b, H, { t: cap, f: '#2a2a2c', l: sh(c, .5), r: c, b: sh(c, .6) }); });
+    LW.forEach(([a, b, c]) => { wL += box(-WT, a, 0, 0, b, H, { t: cap, f: '#2a2a2c', l: sh(c, .5), r: c, b: sh(c, .6) }); });
     // fondo: cocina (azulejo negro), heladera, azulejo blanco
     const BW = [[0, 2.15, '#18181b'], [2.15, 2.9, '#e8eaeb'], [2.9, W, '#e8eaeb']];
-    BW.forEach(([a, b, c]) => { walls += box(a, L, 0, b, L + WT, H, { t: cap, f: c, l: sh(c, .8), r: sh(c, .8), b: sh(c, .6) }); });
+    BW.forEach(([a, b, c]) => { wB += box(a, L, 0, b, L + WT, H, { t: cap, f: c, l: sh(c, .8), r: sh(c, .8), b: sh(c, .6) }); });
     // azulejos grandes (60×60) de la pared izquierda, cerca de la puerta
     const TC = ['#9db6ad', '#8ea5bb', '#b8c4c2', '#a9bfb3', '#8aa1b4'];
     for (let j = 0; j < 4; j++) for (let k = 0; k < 5; k++) {
       const y0 = j * .6, y1 = Math.min(2.2, y0 + .6), z0 = k * .6, z1 = Math.min(H, z0 + .6);
-      walls += poly([[0, y0, z0], [0, y1, z0], [0, y1, z1], [0, y0, z1]], TC[Math.floor(rnd(j * 7 + k * 3) * TC.length)], ` stroke="#0d0d0f" stroke-width="${px(.012, 0, (y0 + y1) / 2, (z0 + z1) / 2).toFixed(2)}"`);
+      wL += poly([[0, y0, z0], [0, y1, z0], [0, y1, z1], [0, y0, z1]], TC[Math.floor(rnd(j * 7 + k * 3) * TC.length)], ` stroke="#0d0d0f" stroke-width="${px(.012, 0, (y0 + y1) / 2, (z0 + z1) / 2).toFixed(2)}"`);
     }
     // azulejo tipo subte: negro en la cocina, blanco a la derecha
     let sub = '';
     for (let z = .95; z < 2.05; z += .1) { sub += line([0, L, z], [2.15, L, z], 'rgba(255,255,255,.14)', .006); sub += line([2.9, L, z], [W, L, z], 'rgba(0,0,0,.13)', .006); }
-    walls += sub;
+    wB += sub;
     // estante con vasos y repisa negra
-    walls += box(.2, L - .22, 1.55, 2.0, L, 1.6, '#2c2c2f');
-    for (let i = 0; i < 9; i++) walls += box(.3 + i * .19, L - .17, 1.6, .38 + i * .19, L - .09, 1.74, '#8fa0aa');
-    walls += box(3.15, L - .3, 1.05, W, L, 1.1, '#1c1c1f');
+    wB += box(.2, L - .22, 1.55, 2.0, L, 1.6, '#2c2c2f');
+    for (let i = 0; i < 9; i++) wB += box(.3 + i * .19, L - .17, 1.6, .38 + i * .19, L - .09, 1.74, '#8fa0aa');
+    wB += box(3.15, L - .3, 1.05, W, L, 1.1, '#1c1c1f');
     // cartel de neón SHIVO'S en la pared negra
     const neon = `<g fill="none" stroke-linecap="round" stroke-linejoin="round">
         <g stroke="#fff" stroke-width="9" opacity=".22"><path d="M16,66 C16,26 58,8 100,8 C142,8 184,26 184,66"/><path d="M16,98 C16,124 58,134 100,134 C142,134 184,124 184,98"/></g>
@@ -172,14 +182,20 @@
         <path d="M16,98 C16,124 58,134 100,134 C142,134 184,124 184,98" stroke="#fff" stroke-width="3.2"/>
         <path d="M52,92 q12,-14 24,0 t24,0 t24,0 t24,0" stroke="#ff3d5e" stroke-width="3.2"/>
         <text x="100" y="78" text-anchor="middle" transform="rotate(-9 100 70)" font-family="HV,Impact,sans-serif" font-size="30" fill="#fff" stroke="#fff" stroke-width=".5" style="letter-spacing:1px">SHIVO'S</text></g>`;
-    walls += decal([0, 2.35, 2.45], [0, 1.55, 0], [0, 0, -1.15], 200, 142, neon);
+    wL += decal([0, 2.35, 2.45], [0, 1.55, 0], [0, 0, -1.15], 200, 142, neon);
     // mural en carbonilla (pared derecha)
     let mu = '<ellipse cx="150" cy="150" rx="60" ry="78" fill="#9aa0a6" opacity=".22"/>';
     for (let i = 0; i < 34; i++) { const a = rnd(i + 3) * Math.PI * 2, r1 = 28 + rnd(i) * 34, r2 = 70 + rnd(i + 9) * 70; mu += `<path d="M${150 + Math.cos(a) * r1},${140 + Math.sin(a) * r1 * 1.2} q${Math.cos(a + .6) * r2 * .5},${Math.sin(a + .6) * r2 * .5} ${Math.cos(a) * r2},${Math.sin(a) * r2 * 1.1}" stroke="#4d5157" stroke-width="${1.2 + rnd(i + 20) * 3}" fill="none" opacity="${.18 + rnd(i + 40) * .32}" stroke-linecap="round"/>`; }
     mu += '<path d="M130,150 q10,-8 20,0 M160,150 q10,-8 20,0 M152,160 q-2,14 4,16 M135,190 q16,10 32,0" stroke="#3d4147" stroke-width="3" fill="none" opacity=".5" stroke-linecap="round"/>';
-    walls += decal([W, 5.0, 2.55], [0, -2.6, 0], [0, 0, -1.7], 300, 195, mu);
+    wR += decal([W, 5.0, 2.55], [0, -2.6, 0], [0, 0, -1.7], 300, 195, mu);
     // zócalos
-    walls += box(W - .02, 0, 0, W, L, .1, '#c9cdd0');
+    wR += box(W - .02, 0, 0, W, L, .1, '#c9cdd0');
+    let walls = wR + wL + wB;
+    // vista general: las paredes que quedan entre la cámara y el salón se bajan (zócalo), como en una maqueta
+    if (top) {
+      const cp = CAM.p, rim = (x0, y0, x1, y1) => box(x0, y0, 0, x1, y1, .3, { t: cap, f: '#d5d8da', l: '#eceff1', r: '#cfd2d4', b: '#cfd2d4' });
+      walls = (cp[0] > W + WT ? rim(W, 0, W + WT, L) : wR) + (cp[0] < -WT ? rim(-WT, 0, 0, L) : wL) + (cp[1] > L + WT ? rim(0, L, W, L + WT) : wB);
+    }
 
     /* ───── muebles fijos ───── */
     // mostrador de la caja con exhibidora (frente negro con luces)
@@ -313,6 +329,7 @@
       s += poly([[DOOR[0] + .04, 0, .02], [DOOR[1] - .04, 0, .02], [DOOR[1] - .04, 0, H - .26], [DOOR[0] + .04, 0, H - .26]], 'rgba(176,218,255,.12)', ' stroke="#2c2c30" stroke-width="2"');
       s += line([DOOR[1] - .14, 0, .9], [DOOR[1] - .14, 0, 1.45], '#d6d9dc', .03);
       if (camMode) s += box(-WT, -WT, H - .22, W + WT, 0, H, '#1b1b1d');
+      if (top && CAM.p[1] < -WT) s = box(-WT, -WT, 0, W + WT, 0, .3, '#2a2a2d');
       over.push({ k: 0, svg: s });
     }
     // vereda: 3 mesas chicas iguales a la 7, con 2 sillas cada una
@@ -333,7 +350,8 @@
     if (camMode) {
       const night = !!CV.night, nt = night ? .36 : 1, dim = c => night ? sh(c, nt) : c;
       const SY = -VER - .25;                                  // cordón de la vereda
-      let out = `<defs><linearGradient id="skyg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${night ? '#0b1329' : '#79b6e6'}"/><stop offset=".62" stop-color="${night ? '#1f2a4a' : '#d3e7f5'}"/></linearGradient></defs><rect x="${-CV.vw / 2}" y="${-CV.vh / 2}" width="${CV.vw}" height="${CV.vh}" fill="url(#skyg)"/>`;
+      let out = top ? `<rect x="${-CV.vw / 2}" y="${-CV.vh / 2}" width="${CV.vw}" height="${CV.vh}" fill="${night ? '#1a1a1d' : '#e4e1d9'}"/>` : `<defs><linearGradient id="skyg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${night ? '#0b1329' : '#79b6e6'}"/><stop offset=".62" stop-color="${night ? '#1f2a4a' : '#d3e7f5'}"/></linearGradient></defs><rect x="${-CV.vw / 2}" y="${-CV.vh / 2}" width="${CV.vw}" height="${CV.vh}" fill="url(#skyg)"/>`;
+      if (!top) {
       // edificios de enfrente
       const BC = ['#c9b79c', '#a9b7aa', '#bda99f', '#9fabbb', '#c8c0b0', '#93a09a', '#b5a58f'];
       let bx = -14, bi = 0;
@@ -352,6 +370,8 @@
       out += poly([[-60, SY, 0], [80, SY, 0], [80, -9.4, 0], [-60, -9.4, 0]], dim('#4b4b4e'));
       out += poly([[-60, -9.4, 0], [80, -9.4, 0], [80, -11.5, 0], [-60, -11.5, 0]], dim('#8d8d88'));
       for (let x = -40; x < 60; x += 3.4) out += poly([[x, -5.75, 0], [x + 1.6, -5.75, 0], [x + 1.6, -5.55, 0], [x, -5.55, 0]], night ? '#8d8c70' : '#e6e3b0');
+      }
+      if (top) out += poly([[-18, SY - 3.0, 0], [26, SY - 3.0, 0], [26, SY, 0], [-18, SY, 0]], dim('#5b5b5e'));
       // vereda propia + autos estacionados
       out += ground;
       const car = (x0, y0, col) => {
@@ -363,7 +383,7 @@
       };
       const cars = [[2.2, -3.0, '#c9ccd0'], [8.4, -3.0, '#a63232'], [-6, -3.1, '#355c9a']].map(([x, y, c]) => ({ k: dist(x + 2, y + .9, .6), svg: car(x, y, c) })).sort((a, b) => b.k - a.k);
       ver.sort((a, b) => b.k - a.k);
-      out += cars.map(c => c.svg).join('') + ver.map(o => o.svg).join('') + over.map(o => o.svg).join('');
+      out += (top ? '' : cars.map(c => c.svg).join('')) + ver.map(o => o.svg).join('') + over.map(o => o.svg).join('');
       // piso, paredes y techo del local; después los muebles
       let ceil = poly([[0, 0, H], [W, 0, H], [W, L, H], [0, L, H]], '#2a2a2d');
       for (const x of [.9, 2.2, 3.5]) {
@@ -372,6 +392,7 @@
           ceil += box(x - .06, y - .06, H - .2, x + .06, y + .06, H - .03, '#17171a') + poly([[x - .05, y - .05, H - .2], [x + .05, y - .05, H - .2], [x + .05, y + .05, H - .2], [x - .05, y + .05, H - .2]], '#fff2c0');
         }
       }
+      if (top) ceil = '';
       objs.sort((a, b) => b.k - a.k);
       out += floor + walls + ceil + objs.map(o => o.svg).join('');
       // etiquetas (dentro de la imagen) y avisos de mesas que quedan fuera de cuadro
@@ -379,13 +400,13 @@
       let lb = '';
       const offs = [];
       const an = tables.map(t => {
-        const rel = [t.ax - CAM.p[0], t.ay - CAM.p[1], TH + .2 - CAM.p[2]], d = CAM.dot(rel, CAM.f), lat = CAM.dot(rel, CAM.r);
-        const a = d > NEAR ? P(t.ax, t.ay, TH + .2) : null;
+        const lz = top ? TH : TH + .2, rel = [t.ax - CAM.p[0], t.ay - CAM.p[1], lz - CAM.p[2]], d = CAM.dot(rel, CAM.f), lat = CAM.dot(rel, CAM.r);
+        const a = d > NEAR ? P(t.ax, t.ay, lz) : null;
         const inView = !!a && Math.abs(a[0]) < hw - 26 && a[1] > -hh + 28 && a[1] < hh - 22;
         return { t, a, d, lat, inView };
       });
       an.filter(x => x.inView).sort((p, q) => q.d - p.d).forEach(({ t, a, d }, idx) => {
-        const I = t.I, k = Math.max(.8, Math.min(1.25, 3.0 / d));
+        const I = t.I, k = top ? 1 : Math.max(.8, Math.min(1.25, 3.0 / d));
         const inner = I.st === 'busy' || I.st === 'bill' ? `<span class="i"><b>${money(I.c.total)}</b><em>${I.st === 'bill' ? 'CUENTA · ' : ''}${I.m} min${I.o.pax ? ' · ' + I.o.pax + 'p' : ''}</em></span>` : I.st === 'res' ? `<span class="i"><b>${esc(I.r.hora)}</b><em>${esc(I.r.nombre)}</em></span>` : '';
         lb += `<button class="ar-lbl ${I.st}${t.late && I.st === 'busy' ? ' late' : ''}${selT != null && selT === t.n ? ' sel' : ''}" data-m="${esc(t.n)}" style="left:${((a[0] + hw) / CV.vw * 100).toFixed(3)}%;top:${((a[1] + hh) / CV.vh * 100).toFixed(3)}%;--k:${k.toFixed(3)};z-index:${10 + idx}" aria-label="Mesa ${esc(t.n)}"><span class="n">${esc(t.n)}</span>${inner}</button>`;
       });
@@ -394,8 +415,8 @@
       const offHtml = ['L', 'R'].map(sd => `<div class="ar-offs ${sd}">${offs.filter(o => o.side === sd).map(pill).join('')}</div>`).join('');
       const yawN = ((CV.yaw % 360) + 540) % 360 - 180;
       const facing = Math.abs(yawN) < 38 ? 'la puerta' : yawN < 0 ? 'la pared del mural' : 'la pared del neón';
-      const svg = `<svg viewBox="${-hw} ${-hh} ${CV.vw} ${CV.vh}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="El local visto desde la caja" preserveAspectRatio="xMidYMid slice">${out}</svg>`;
-      return { vw: CV.vw, vh: CV.vh, svg, labels: lb, off: offHtml, facing, n: tables.length, busy: tables.filter(t => t.I.st === 'busy' || t.I.st === 'bill').length };
+      const svg = `<svg viewBox="${-hw} ${-hh} ${CV.vw} ${CV.vh}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${top ? 'El local visto desde arriba' : 'El local visto desde la caja'}" preserveAspectRatio="xMidYMid slice">${out}</svg>`;
+      return { vw: CV.vw, vh: CV.vh, svg, labels: lb, off: offHtml, facing: top ? '' : facing, top, n: tables.length, busy: tables.filter(t => t.I.st === 'busy' || t.I.st === 'bill').length };
     }
 
     /* ───── armado final ───── */
@@ -419,5 +440,5 @@
     return { vw, vh, svg, labels: lbls, n: tables.length, busy: tables.filter(t => t.I.st === 'busy' || t.I.st === 'bill').length };
   }
 
-  window.Local3D = { setCam: setOrbit, scene, armedMap, placed, usable, EXTRAS, SOURCES, DBL, HOME };
+  window.Local3D = { setCam: setOrbit, scene, armedMap, placed, usable, EXTRAS, SOURCES, DBL, HOME, TOP };
 })();

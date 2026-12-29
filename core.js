@@ -124,7 +124,7 @@ const VIEWS = {
   ventas: ['Ventas', 'M5 19V9M10 19V5M15 19v-7M20 19V8'],
   clientes: ['Clientes', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0'],
   stock: ['Stock', 'M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10'],
-  compras: ['Compras y gastos', 'M3 4h3l2 11h11l2-8H7M10 20h.01M17 20h.01'],
+  compras: ['Gastos y compras', 'M3 4h3l2 11h11l2-8H7M10 20h.01M17 20h.01'],
   reportes: ['Reportes', 'M4 20V4M4 20h16M8 16l4-5 3 3 5-6'],
   productos: ['Carta', 'M5 4h14v16H5zM9 8h6M9 12h6M9 16h4'],
   personal: ['Personal', 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19a6 6 0 0 1 12 0M17 11a3 3 0 1 0 0-6M21 19a6 6 0 0 0-4-5.6'],
@@ -431,7 +431,7 @@ function shell(view, soft) {
   const inGroup = GROUP_TABS.some(g => g[0] === curTab) && gtabs.length;
   const cur = inGroup ? 'salon' : curTab;
   const order = NAV_ORDER.filter(v => v === 'salon' ? gtabs.length : allowed.includes(v) && !GROUP_TABS.some(g => g[0] === v || g[2] === v)).concat(allowed.filter(v => !NAV_ORDER.includes(v) && !GROUP_TABS.some(g => g[0] === v || g[2] === v)));
-  const tab = v => `<a href="#${v === 'salon' ? gtabs[0][0] : v}" class="${cur === v ? 'on' : ''}" title="${esc(VIEWS[v][0])}">${icon(VIEWS[v][1], 22)}<span>${esc(v === 'compras' ? 'Compras' : VIEWS[v][0])}</span>${badge[v] ? `<b class="badge ${v === 'salon' ? 'hot' : ''}">${badge[v]}</b>` : ''}</a>`;
+  const tab = v => `<a href="#${v === 'salon' ? gtabs[0][0] : v}" class="${cur === v ? 'on' : ''}" title="${esc(VIEWS[v][0])}">${icon(VIEWS[v][1], 22)}<span>${esc(v === 'compras' ? 'Gastos' : VIEWS[v][0])}</span>${badge[v] ? `<b class="badge ${v === 'salon' ? 'hot' : ''}">${badge[v]}</b>` : ''}</a>`;
   const gbar = inGroup && gtabs.length > 1 ? `<nav class="subbar grpbar" aria-label="Salón">${gtabs.map(([r, l]) => `<a href="#${r}" class="${curTab === r ? 'on' : ''}">${esc(l)}${tabBadge[r] ? `<b class="badge ${r === 'reservas' ? '' : 'hot'}">${tabBadge[r]}</b>` : ''}</a>`).join('')}</nav>` : '';
   const caja = openCash();
   app.innerHTML = `<header class="top">${logoHTML(s)}<nav class="tnav">${order.map(tab).join('')}</nav>

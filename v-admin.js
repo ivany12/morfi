@@ -727,34 +727,326 @@ function editInsumo(i) {
   });
 }
 
-/* ───────── compras, gastos y proveedores ───────── */
-let compTab = 'compras';
+/* ───────── gastos (como Fudo) · compras y proveedores ───────── */
+let gTab = 'gastos', gSel = null, gD1 = null, gD2 = null, gModo = 'fecha', gCaja = '', gMore = false;
+let gFil = { tf: 't', prov: '', cat: '', medio: '', comp: '', q: '' };
+const GMEDIOS = ['Efectivo', 'Transferencia', 'Débito automático', 'Tarjeta', 'Cheque', 'Otro'];
+const GCOMP = ['Factura A', 'Factura B', 'Factura C', 'Ticket', 'Remito', 'Recibo', 'Sin comprobante'];
+const G_TABS = [['gastos', 'Gastos'], ['cats', 'Categorías de gastos'], ['compras', 'Compras'], ['provs', 'Proveedores']];
+// los gastos viejos tienen un solo "medio" de texto: se leen como un pago
+const gPagos = g => g.pagos && g.pagos.length ? g.pagos : [{ medio: String(g.medio || 'Otro').replace(/ \((de caja|aparte)\)/, ''), monto: g.monto, caja: !!g.deCaja }];
+const gMedioLbl = g => { const p = gPagos(g); return p.length > 1 ? 'Varios' : p[0].medio; };
+const gReg = g => g.creado || g.t;
+const gCodigo = g => String(g.id || '').slice(-5).toUpperCase();
+const gPmap = () => Object.fromEntries(DB.list('proveedores').map(p => [p.id, p]));
+const gProvName = (g, pm) => (pm || gPmap())[g.prov]?.name || g.provNombre || '';
+const gCats = () => { const s = settings().catGastos || []; return s.length ? s : ['Otros']; };
+
 VIEWFN.compras = el => {
-  const s = settings();
-  const provs = DB.list('proveedores').sort((a, b) => a.name.localeCompare(b.name));
-  const pmap = Object.fromEntries(provs.map(p => [p.id, p]));
-  const d1 = dayKey(Date.now() - 30 * 86400000), hoy = dayKey(Date.now());
-  const compras = (between('compras', 't', d1, hoy, () => route.v === 'compras' && render()) || []).sort((a, b) => b.t - a.t);
-  const gastos = (between('gastos', 't', d1, hoy, () => route.v === 'compras' && render()) || []).sort((a, b) => b.t - a.t);
-  const deudaProv = id => sum(DB.list('compras').filter(c => c.prov === id), c => c.total - (c.pagado || 0));
-  el.innerHTML = `<div class="page"><div class="bar"><div><h2>Compras y gastos</h2><p class="muted">Últimos 30 días: compras ${money(sum(compras, c => c.total))} · gastos ${money(sum(gastos, g => g.monto))}</p></div>
-    <div class="quick"><button class="btn pri" id="ncomp">+ Compra</button><button class="btn" id="ngasto">+ Gasto</button><button class="btn ghost" id="nprov">+ Proveedor</button></div></div>
-    ${tabs([['compras', 'Compras'], ['gastos', 'Gastos'], ['provs', 'Proveedores']], compTab)}<div id="cc"></div></div>`;
-  const C = $('#cc', el);
-  if (compTab === 'compras') C.innerHTML = `<div class="tbl-wrap"><table class="tbl click"><tr><th>Fecha</th><th>Proveedor</th><th class="hide-m">Detalle</th><th class="r">Total</th><th class="r">Estado</th></tr>${compras.map(c => `<tr data-c="${c.id}"><td>${fecha(c.t)}</td><td>${esc(pmap[c.prov]?.name || c.provName || '—')}</td><td class="muted hide-m">${esc((c.items || []).map(i => num(i.qty) + ' ' + (DB.get('insumos', i.ins)?.name || i.n || '')).join(', ').slice(0, 70))}${c.factura ? ' · Fc ' + esc(c.factura) : ''}</td><td class="r">${money(c.total)}</td><td class="r">${(c.pagado || 0) >= c.total ? '<span class="pill ok">pagada</span>' : `<span class="pill warn">debe ${money(c.total - (c.pagado || 0))}</span>`}</td></tr>`).join('') || `<tr><td colspan="5">${empty('Sin compras cargadas', 'Al cargar una compra con insumos, el stock y los costos se actualizan solos.')}</td></tr>`}</table></div>`;
-  if (compTab === 'gastos') {
-    const gc = {}; gastos.forEach(g => gc[g.cat] = (gc[g.cat] || 0) + g.monto);
-    C.innerHTML = `${gastos.length ? `<div class="card">${bars(Object.entries(gc).sort((a, b) => b[1] - a[1]), sum(gastos, g => g.monto))}</div>` : ''}<div class="tbl-wrap"><table class="tbl click"><tr><th>Fecha</th><th>Categoría</th><th>Detalle</th><th class="hide-m">Medio</th><th class="r">Monto</th></tr>${gastos.map(g => `<tr data-g="${g.id}"><td>${fecha(g.t)}</td><td>${esc(g.cat)}</td><td>${esc(g.desc || '')}${g.prov ? ' · ' + esc(pmap[g.prov]?.name || '') : ''}</td><td class="muted hide-m">${esc(g.medio || '')}${g.deCaja ? ' (caja)' : ''}</td><td class="r">${money(g.monto)}</td></tr>`).join('') || `<tr><td colspan="5">${empty('Sin gastos cargados')}</td></tr>`}</table></div>`;
-  }
-  if (compTab === 'provs') C.innerHTML = `<div class="grid-cards">${provs.map(p => { const d = deudaProv(p.id); return `<div class="card click" data-p="${p.id}"><b>${esc(p.name)}</b><span class="muted">${esc(p.cat || '')}</span><small>${esc(p.tel || '')} ${esc(p.cuit ? '· CUIT ' + p.cuit : '')}</small>${d > 0 ? `<span class="pill warn">Le debés ${money(d)}</span>` : '<span class="pill ok">Al día</span>'}</div>`; }).join('') || empty('Sin proveedores')}</div>`;
-  $$('[data-tab]', el).forEach(b => b.onclick = () => { compTab = b.dataset.tab; render(); });
-  $('#nprov').onclick = () => editProv({});
-  $$('[data-p]', C).forEach(b => b.onclick = () => verProv(DB.get('proveedores', b.dataset.p)));
-  $('#ngasto').onclick = () => editGasto({});
-  $$('[data-g]', C).forEach(r => r.onclick = () => editGasto(DB.get('gastos', r.dataset.g)));
-  $('#ncomp').onclick = () => editCompra({});
-  $$('[data-c]', C).forEach(r => r.onclick = () => editCompra(DB.get('compras', r.dataset.c)));
+  if (!gD1) [gD1, gD2] = ventasPer('mes');
+  el.classList.add('mdcol');
+  el.innerHTML = `${tabs(G_TABS, gTab).replace('class="seg"', 'class="seg subbar"')}<div class="vd" id="vd"></div>`;
+  $$('[data-tab]', el).forEach(b => b.onclick = () => { gTab = b.dataset.tab; gSel = null; render(); });
+  const M = $('#vd', el);
+  ({ gastos: gHist, cats: gCatsTab, compras: gComprasTab, provs: gProvsTab }[gTab] || gHist)(M);
 };
+// pestañas sin panel de detalle: una sola columna
+function gPage(M, title, btns, inner) {
+  M.classList.add('one');
+  M.innerHTML = `<section class="vd-l"><div class="vd-top"><h2>${title}</h2><div class="quick">${btns}</div></div>${inner}</section>`;
+}
+
+/* ── Gastos · historial ── */
+function gHist(M) {
+  const arq = gModo === 'arq', F = gFil, pm = gPmap();
+  const cajas = DB.list('cash').sort((a, b) => b.abierta - a.abierta).slice(0, 60);
+  if (arq && !DB.get('cash', gCaja)) gCaja = (openCash() || cajas[0] || {}).id || '';
+  const cj = arq && gCaja ? DB.get('cash', gCaja) : null;
+  const [a, b] = arq ? (cj ? [dayKey(cj.abierta), dayKey(cj.cerrada || Date.now())] : [dayKey(Date.now()), dayKey(Date.now())]) : [gD1, gD2];
+  const porReg = !arq && F.tf === 'creado';
+  const A = porReg ? dayKey(dayStart(a) - 60 * 86400000) : a, B = porReg ? dayKey(dayStart(b) + 60 * 86400000) : b;
+  const all = between('gastos', 't', A, B, () => route.v === 'compras' && render());
+  if (!all) { M.innerHTML = '<div class="vd-l"><p class="muted">Cargando…</p></div>'; return; }
+  const from = dayStart(a), to = dayStart(b) + 86400000;
+  const base = all.filter(g => arq ? g.cajaId === gCaja : (x => x >= from && x < to)(porReg ? gReg(g) : g.t));
+  const multi = a !== b;
+  let fl = [];
+  M.innerHTML = `<section class="vd-l"><div class="vd-top"><h2>Gastos</h2><div class="quick"><div class="seg chips gmodo" role="group" aria-label="Ver por"><button type="button" data-gm="arq" class="${arq ? 'on' : ''}">Arqueo</button><button type="button" data-gm="fecha" class="${arq ? '' : 'on'}">Fecha</button></div>
+      <button class="btn" id="gcsv">Exportar</button><button class="btn" id="gimp">Importar</button><button class="btn pri" id="ngasto">+ Nuevo gasto</button></div></div>
+    ${arq ? `<div class="vfil">${fsel('gcaja', 'Caja', cajas.map(c => [c.id, turnoLbl(c)]), gCaja).replace('<option value="">Caja</option>', '')}</div>`
+      : `<div class="vfil">${fsel('gtf', 'Tipo de fecha', [['creado', 'Fecha de registro']], porReg ? 'creado' : '').replace('<option value="">Tipo de fecha</option>', '<option value="">Fecha del gasto</option>')}</div>${perHtml(gD1, gD2)}`}
+    <div class="vfil">${fsel('gfp', 'Proveedor', DB.list('proveedores').sort((x, y) => x.name.localeCompare(y.name)).map(p => [p.id, p.name]), F.prov)}${fsel('gfc', 'Categoría', [...new Set([...gCats(), ...base.map(g => g.cat)])].filter(Boolean), F.cat)}${fsel('gfm', 'Medio de pago', GMEDIOS, F.medio)}${fsel('gfk', 'Tipo de comprobante', GCOMP, F.comp)}
+      <div class="vq">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 18)}<input id="gq" type="search" placeholder="Buscar comentario, proveedor o importe" autocomplete="off" value="${esc(F.q)}" aria-label="Buscar"></div>
+      <button class="btn ghost sm" id="gclr" type="button" hidden>Limpiar filtros</button></div>
+    <div id="gres"></div></section><aside class="vd-r"></aside>`;
+  const filtrar = () => {
+    const q = norm(F.q).trim();
+    return base.filter(g => (!F.prov || g.prov === F.prov) && (!F.cat || g.cat === F.cat) && (!F.medio || gPagos(g).some(p => p.medio === F.medio)) && (!F.comp || g.comp?.tipo === F.comp)
+      && (!q || norm([g.desc, g.cat, gProvName(g, pm), g.comp?.num, g.monto, (g.items || []).map(i => i.n).join(' ')].join(' ')).includes(q)))
+      .sort((x, y) => y.t - x.t || gReg(y) - gReg(x));
+  };
+  const draw = () => {
+    fl = filtrar();
+    const tot = sum(fl, g => g.monto), hay = !!(F.prov || F.cat || F.medio || F.comp || F.q);
+    $('#gclr', M).hidden = !hay;
+    $$('.vfil select', M).forEach(x => x.classList.toggle('on', !!x.value));
+    const pc = {}; fl.forEach(g => pc[g.cat || 'Sin categoría'] = (pc[g.cat || 'Sin categoría'] || 0) + g.monto);
+    const pmed = {}; fl.forEach(g => gPagos(g).forEach(p => pmed[p.medio] = (pmed[p.medio] || 0) + (+p.monto || 0)));
+    const mas = gMore ? `<div class="vmore"><div><h4>Por categoría</h4>${bars(Object.entries(pc).sort((x, y) => y[1] - x[1]), tot) || '<p class="muted">—</p>'}</div><div><h4>Por medio de pago</h4>${bars(Object.entries(pmed).sort((x, y) => y[1] - x[1]), sum(Object.values(pmed), v => v)) || '<p class="muted">—</p>'}</div></div>` : '';
+    const tp = x => (multi ? fecha(x).slice(0, 5) + ' ' : '') + hhmm(x);
+    $('#gres', M).innerHTML = `<div class="vsum"><div><small>Registros</small><b>${fl.length}</b></div><div class="tot"><small>Total</small><b>${money(tot)}</b></div><button type="button" class="vmb" id="gmore" aria-expanded="${gMore}">MÁS INFO ${gMore ? '▴' : '▾'}</button></div>${mas}
+      <div class="tbl-wrap"><table class="tbl click"><tr><th class="hm">Fecha de registro</th><th>Fecha</th><th class="hm">Proveedor</th><th>Categoría</th><th>Comentario</th><th class="r">Importe</th></tr>
+      ${fl.map(g => `<tr data-g="${g.id}" class="${gSel === g.id ? 'sel' : ''}"><td class="hm">${fecha(gReg(g))} ${hhmm(gReg(g))}</td><td>${fecha(g.t)}</td><td class="hm">${esc(gProvName(g, pm))}</td><td>${esc(g.cat || '')}</td><td>${esc(g.desc || '')}</td><td class="r">${money(g.monto)}</td></tr>`).join('') || `<tr><td colspan="6">${empty(hay ? 'Ningún gasto coincide con los filtros' : 'Sin gastos en este período', hay ? '' : 'Cargalos con “+ Nuevo gasto”: quedan por categoría y proveedor para los reportes.')}</td></tr>`}</table></div>`;
+    $('#gmore', M).onclick = () => { gMore = !gMore; draw(); };
+    $$('[data-g]', M).forEach(r => r.onclick = () => { gSel = r.dataset.g; $$('[data-g]', M).forEach(x => x.classList.toggle('sel', x === r)); side(); });
+  };
+  const side = () => {
+    const g = gSel && DB.get('gastos', gSel);
+    if (!g) { gSel = null; return mdSide(M, '', null, () => { gSel = null; }); }
+    const reg = gReg(g), ps = gPagos(g), P = pm[g.prov];
+    mdSide(M, `${mdHead('GASTO', '#' + gCodigo(g), (can('anular') ? dpIb('gdel', 'Borrar gasto', IC.trash) : '') + dpIb('gedit', 'Editar gasto', IC.edit))}
+      <div class="dp-body">${dpRow('Creado por', esc(g.por || ''))}${dpRow('Fecha de registro', fecha(reg) + ' ' + hhmm(reg))}${dpRow('Fecha', fecha(g.t))}${dpRow('Importe', money(g.monto))}${dpRow('Proveedor', esc(gProvName(g, pm)))}${dpRow('Categoría', esc(g.cat || ''))}${dpRow('Comentario', esc(g.desc || ''))}
+      <div class="dp-sec">Más datos</div>${dpRow('Tipo de comprobante', esc(g.comp?.tipo || ''))}${dpRow('N° de comprobante', esc(g.comp?.num || ''))}
+      <div class="dp-sec">Pagos</div>${ps.map(p => `<div class="dp-row"><span>${esc(p.medio)}${p.caja ? ' · en el arqueo' : ''}</span><b>${money(p.monto)}</b></div>`).join('')}
+      ${(g.items || []).length ? `<div class="dp-sec">Detalle de mercadería</div>${g.items.map(i => `<div class="dp-it"><span class="q">${num(i.qty)}</span><span class="n">${esc(i.n)}<small>${money(i.p)} c/u</small></span><b>${money(i.p * i.qty)}</b></div>`).join('')}` : ''}</div>`, s => {
+      $('#gedit', s).onclick = () => editGasto(g);
+      $('#gdel', s) && ($('#gdel', s).onclick = () => delGasto(g));
+    }, () => { gSel = null; });
+  };
+  draw(); side();
+  M.querySelectorAll('[data-gm]').forEach(b => b.onclick = () => { gModo = b.dataset.gm; gSel = null; render(); });
+  const bindSel = (id, k) => { $('#' + id, M).onchange = e => { F[k] = e.target.value; draw(); }; };
+  bindSel('gfp', 'prov'); bindSel('gfc', 'cat'); bindSel('gfm', 'medio'); bindSel('gfk', 'comp');
+  $('#gq', M).oninput = e => { F.q = e.target.value; draw(); };
+  $('#gclr', M).onclick = () => { gFil = { ...gFil, prov: '', cat: '', medio: '', comp: '', q: '' }; render(); };
+  if (arq) $('#gcaja', M).onchange = e => { gCaja = e.target.value; gSel = null; render(); };
+  else {
+    $('#gtf', M).onchange = e => { F.tf = e.target.value || 't'; render(); };
+    perBind(M, (x, y) => { gD1 = x; gD2 = y; gSel = null; render(); });
+  }
+  $('#ngasto', M).onclick = () => editGasto({});
+  $('#gimp', M).onclick = () => importGastos();
+  $('#gcsv', M).onclick = () => csv([['Fecha de registro', 'Fecha', 'Proveedor', 'Categoría', 'Comentario', 'Importe', 'Medio de pago', 'Comprobante']].concat(fl.map(g => [fecha(gReg(g)) + ' ' + hhmm(gReg(g)), fecha(g.t), gProvName(g, pm), g.cat || '', g.desc || '', g.monto, gMedioLbl(g), g.comp?.tipo ? g.comp.tipo + ' ' + (g.comp.num || '') : ''])), 'gastos-' + a + (multi ? '_' + b : ''));
+}
+
+function delGasto(g) {
+  const mv = g.moveId && DB.get('moves', g.moveId), cj = mv && DB.get('cash', mv.cajaId), vivo = !!(mv && cj && !cj.cerrada);
+  confirmBox('¿Borrar este gasto?' + (vivo ? ' También se saca de la caja abierta.' : ''), () => {
+    if (vivo) DB.del('moves', mv.id);
+    DB.del('gastos', g.id); if (gSel === g.id) gSel = null; toast('Gasto borrado');
+  }, 'Borrar');
+}
+
+/* ── Nuevo gasto / editar gasto ── */
+function editGasto(g) {
+  g = g || {};
+  const provs = DB.list('proveedores').sort((x, y) => x.name.localeCompare(y.name)), caja = openCash();
+  const legacy = !!g.id && !g.moveId && !g.pagos && !!g.deCaja;            // gasto viejo ya descontado de la caja
+  const atado = !!g.moveId || legacy;                                        // ya tiene su movimiento en una caja
+  let pagos = (g.id ? gPagos(g) : [{ medio: 'Efectivo', monto: '', caja: !!caja }]).map(p => ({ ...p }));
+  let items = (g.items || []).map(i => ({ ...i })), autoSum = null;
+  const cats = [...new Set([...gCats(), g.cat].filter(Boolean))];
+  modal(`<h3>${g.id ? 'Editar gasto' : 'Nuevo gasto'}</h3><form class="form" id="gf" novalidate>
+    <label class="half">Fecha *<input name="fecha" type="date" required value="${dayKey(g.t || Date.now())}"></label>
+    <label class="half">Importe *<input name="monto" type="number" inputmode="numeric" step="any" min="0" placeholder="$" value="${g.monto ?? ''}" autofocus></label>
+    <label>Proveedor<select name="prov"><option value="">—</option>${provs.map(p => `<option value="${p.id}" ${p.id === g.prov ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+    <label>Categoría<select name="cat">${cats.map(c => `<option ${c === g.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+    <label>Comentario<input name="desc" value="${esc(g.desc || '')}" placeholder="Ej: factura de gas, reparación de la heladera"></label>
+    <details class="gmas" ${g.comp?.tipo || g.comp?.num ? 'open' : ''}><summary>Más datos</summary>
+      <label class="half">Tipo de comprobante<select name="ctipo"><option value="">—</option>${GCOMP.map(c => `<option ${c === g.comp?.tipo ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+      <label class="half">N° de comprobante<input name="cnum" value="${esc(g.comp?.num || '')}"></label></details>
+    <div class="dp-sec gsec">Pagos</div><div id="gp"></div><button type="button" class="btn ghost sm" id="gpadd">+ Agregar nuevo pago</button><p class="gpm" id="gpm"></p>
+    <div class="dp-sec gsec">Detalle de mercadería <small>(opcional)</small></div><div id="gi"></div>
+    <div class="row gi-add"><input id="gin" placeholder="Producto" aria-label="Producto" autocomplete="off"><input id="giq" type="number" step="any" inputmode="decimal" placeholder="Cant." aria-label="Cantidad"><input id="gip" type="number" step="any" inputmode="numeric" placeholder="$ c/u" aria-label="Precio unitario"><button type="button" class="btn ghost sm" id="giadd">+</button></div>
+    <div class="btns">${g.id && can('anular') ? '<button type="button" class="btn ghost danger-t" id="gdel2">Borrar gasto</button>' : ''}<button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri">Guardar</button></div></form>`, (m, close) => {
+    const F = $('#gf', m), monto = () => +F.monto.value || 0;
+    const statusP = () => {
+      const rest = Math.round(monto() - sum(pagos, p => +p.monto || 0)), el = $('#gpm', m);
+      el.className = 'gpm ' + (rest === 0 && monto() ? 'ok' : rest < 0 ? 'bad' : 'warn');
+      el.textContent = !monto() ? '' : rest === 0 ? '✓ Los pagos suman el importe' : rest > 0 ? `Falta asignar ${money(rest)}` : `Los pagos superan el importe en ${money(-rest)}`;
+    };
+    const drawP = () => {
+      $('#gp', m).innerHTML = pagos.map((p, i) => {
+        const ef = p.medio === 'Efectivo', bloq = !ef || (!caja && !atado) || atado;
+        return `<div class="gprow" data-i="${i}"><select data-k="medio" aria-label="Medio de pago">${GMEDIOS.map(x => `<option ${x === p.medio ? 'selected' : ''}>${x}</option>`).join('')}</select>
+          <input data-k="monto" type="number" inputmode="numeric" step="any" min="0" placeholder="Importe" aria-label="Importe del pago" value="${p.monto ?? ''}">${pagos.length > 1 ? `<button type="button" class="btn ghost sm" data-px="${i}" aria-label="Quitar pago">×</button>` : ''}
+          ${ef ? `<label class="gck"><input type="checkbox" data-k="caja" ${p.caja ? 'checked' : ''} ${bloq ? 'disabled' : ''}> Usar en arqueo${atado ? ' <em>(ya descontado de la caja)</em>' : !caja ? ' <em>(abrí la caja)</em>' : ''}</label>` : ''}</div>`;
+      }).join('');
+      $$('.gprow', m).forEach(row => {
+        const p = pagos[+row.dataset.i];
+        $('[data-k=medio]', row).onchange = e => { p.medio = e.target.value; if (p.medio !== 'Efectivo') p.caja = false; else if (!atado && caja && !g.id) p.caja = true; drawP(); };
+        $('[data-k=monto]', row).oninput = e => { p.monto = e.target.value; p.manual = true; statusP(); };
+        const ck = $('[data-k=caja]', row); if (ck) ck.onchange = e => { p.caja = e.target.checked; };
+      });
+      $$('[data-px]', m).forEach(b => b.onclick = () => { pagos.splice(+b.dataset.px, 1); if (pagos.length === 1 && !pagos[0].manual) pagos[0].monto = monto() || ''; drawP(); });
+      statusP();
+    };
+    const drawI = () => {
+      $('#gi', m).innerHTML = items.map((it, i) => `<div class="row rec"><span>${esc(it.n)}</span><span class="muted">${num(it.qty)} × ${money(it.p)} = ${money(it.qty * it.p)}</span><button type="button" class="btn ghost sm" data-ix="${i}" aria-label="Quitar renglón">×</button></div>`).join('');
+      $$('[data-ix]', m).forEach(b => b.onclick = () => { items.splice(+b.dataset.ix, 1); drawI(); sync(); });
+    };
+    // el importe sigue a la suma del detalle mientras no lo toquen a mano; con un solo pago, el pago sigue al importe
+    const sync = () => {
+      if (items.length) { const t = Math.round(sum(items, i => i.qty * i.p)); if (!monto() || monto() === autoSum) { F.monto.value = t; autoSum = t; } }
+      if (pagos.length === 1 && !pagos[0].manual) { pagos[0].monto = monto() || ''; const inp = $('.gprow [data-k=monto]', m); if (inp) inp.value = pagos[0].monto; }
+      statusP();
+    };
+    F.monto.oninput = sync;
+    drawP(); drawI(); statusP();
+    $('#gpadd', m).onclick = () => { const rest = Math.round(monto() - sum(pagos, p => +p.monto || 0)); pagos.push({ medio: 'Transferencia', monto: rest > 0 ? rest : '', caja: false, manual: true }); drawP(); };
+    const addI = () => {
+      const n = $('#gin', m).value.trim(), q = +$('#giq', m).value || 1, pr = +$('#gip', m).value;
+      if (!n) { toast('Poné el nombre del producto', 1); return $('#gin', m).focus(); }
+      if (!pr) { toast('Poné el precio', 1); return $('#gip', m).focus(); }
+      items.push({ n, qty: q, p: pr }); $('#gin', m).value = $('#giq', m).value = $('#gip', m).value = ''; drawI(); sync(); $('#gin', m).focus();
+    };
+    $('#giadd', m).onclick = addI;
+    [['#gin', '#giq'], ['#giq', '#gip'], ['#gip', null]].forEach(([x, y]) => $(x, m).addEventListener('keydown', e => { if (e.key !== 'Enter') return; e.preventDefault(); y ? $(y, m).focus() : addI(); }));
+    $('#gdel2', m) && ($('#gdel2', m).onclick = () => { close(); delGasto(g); });
+    F.onsubmit = e => {
+      e.preventDefault();
+      const imp = monto(); if (!imp) { toast('Falta el importe', 1); return F.monto.focus(); }
+      if (!F.fecha.value) { toast('Falta la fecha', 1); return F.fecha.focus(); }
+      const ps = pagos.filter(p => +p.monto > 0).map(p => ({ medio: p.medio, monto: +p.monto, caja: p.medio === 'Efectivo' && !!p.caja }));
+      if (!ps.length) return toast('Cargá al menos un pago', 1);
+      if (Math.round(sum(ps, p => p.monto)) !== Math.round(imp)) return toast('Los pagos tienen que sumar el importe', 1);
+      const hoy = F.fecha.value === dayKey(Date.now());
+      const t = hoy ? (g.t && dayKey(g.t) === F.fecha.value ? g.t : Date.now()) : dayStart(F.fecha.value) + 12 * 3600000;
+      const cat = F.cat.value, desc = F.desc.value.trim(), concepto = (cat + ' ' + desc).trim();
+      const ef = sum(ps.filter(p => p.caja), p => p.monto);
+      const doc = DB.put('gastos', { ...g, cat, monto: imp, desc, t, creado: g.creado || Date.now(), prov: F.prov.value, comp: { tipo: F.ctipo.value, num: F.cnum.value.trim() }, pagos: ps, medio: ps.length > 1 ? 'Varios' : ps[0].medio, items, deCaja: ef > 0 || legacy, por: g.por || ME.name });
+      let moveId = g.moveId || null, cajaId = g.cajaId || null;
+      if (!legacy) {
+        const mv = moveId && DB.get('moves', moveId), cjMv = mv && DB.get('cash', mv.cajaId), vivo = !!(mv && cjMv && !cjMv.cerrada);
+        if (ef > 0 && mv) { if (vivo) DB.put('moves', { ...mv, monto: ef, concepto }); }
+        else if (ef > 0 && caja) { const nm = DB.put('moves', { cajaId: caja.id, tipo: 'egreso', monto: ef, concepto, t: Date.now(), por: ME.name, gastoId: doc.id }); moveId = nm.id; cajaId = caja.id; }
+        else if (!ef && mv && vivo) { DB.del('moves', mv.id); moveId = null; cajaId = null; }
+        if (moveId !== (g.moveId || null) || cajaId !== (g.cajaId || null)) DB.put('gastos', { ...doc, moveId, cajaId });
+      }
+      gSel = doc.id; toast(g.id ? 'Gasto actualizado' : 'Gasto guardado'); close();
+    };
+  }, 'panel');
+}
+
+/* ── importar gastos desde un CSV ── */
+function csvRows(txt) {
+  txt = String(txt).replace(/^\uFEFF/, '');
+  const l0 = txt.split(/\r?\n/)[0] || '', cnt = c => (l0.match(new RegExp(c === '\t' ? '\t' : '\\' + c, 'g')) || []).length;
+  const sep = [';', '\t', ','].sort((x, y) => cnt(y) - cnt(x))[0];
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < txt.length; i++) {
+    const ch = txt[i];
+    if (q) { if (ch === '"') { if (txt[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === sep) { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && txt[i + 1] === '\n') i++; row.push(cell); cell = ''; if (row.some(x => x.trim())) rows.push(row); row = []; }
+    else cell += ch;
+  }
+  row.push(cell); if (row.some(x => x.trim())) rows.push(row);
+  return rows;
+}
+const numAR = s => { s = String(s || '').replace(/[$\s]/g, ''); if (!s) return 0; if (s.includes(',') && s.includes('.')) s = s.replace(/\./g, '').replace(',', '.'); else if (s.includes(',')) s = s.replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); return +s || 0; };
+const fechaAR = s => { s = String(s || '').trim(); let m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/); if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; } m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[0] : ''; };
+function planGastos(txt) {
+  const rows = csvRows(txt); if (rows.length < 2) return { ok: [], err: rows.length ? ['No hay renglones debajo del encabezado.'] : [], falta: [] };
+  const h = rows[0].map(x => norm(x)), col = (...k) => h.findIndex(x => k.some(y => x.includes(y)));
+  const ix = { fecha: col('fecha'), prov: col('proveedor'), cat: col('categ'), desc: col('coment', 'detalle', 'descrip'), monto: col('importe', 'monto', 'total'), medio: col('medio', 'pago') };
+  const falta = [['fecha', 'Fecha'], ['monto', 'Importe']].filter(([k]) => ix[k] < 0).map(x => x[1]);
+  if (falta.length) return { ok: [], err: [], falta };
+  const pm = DB.list('proveedores'), cats = gCats(), ok = [], err = [];
+  rows.slice(1).forEach((r, n) => {
+    const get = k => ix[k] < 0 ? '' : String(r[ix[k]] || '').trim();
+    const f = fechaAR(get('fecha')), m = numAR(get('monto'));
+    if (!f || !m) return err.push(`Renglón ${n + 2}: ${!f ? 'fecha no válida' : 'importe en cero'}`);
+    const pn = get('prov'), P = pn && pm.find(p => norm(p.name) === norm(pn)), c = get('cat'), cat = c ? (cats.find(x => norm(x) === norm(c)) || c) : 'Otros';
+    const med = GMEDIOS.find(x => norm(x) === norm(get('medio'))) || 'Otro';
+    ok.push({ f, m, prov: P ? P.id : '', provNombre: P ? '' : pn, cat, desc: get('desc'), medio: med });
+  });
+  return { ok, err, falta: [] };
+}
+function importGastos() {
+  modal(`<h3>Importar gastos</h3><p class="muted">Un CSV con encabezados: <b>Fecha</b>, <b>Importe</b> y, si querés, <b>Proveedor</b>, <b>Categoría</b>, <b>Comentario</b> y <b>Medio de pago</b>. Sirve el que exporta Fudo o una planilla guardada como CSV.</p>
+    <div class="form"><label>Archivo CSV<input type="file" id="gfile" accept=".csv,.txt,text/csv"></label><label>…o pegá los renglones<textarea id="gtxt" rows="4" placeholder="Fecha;Proveedor;Categoría;Comentario;Importe;Medio de pago"></textarea></label></div>
+    <div id="gplan"></div><div class="btns"><button class="btn ghost" data-close>Cancelar</button><button class="btn pri" id="ggo" disabled>Importar</button></div>`, (m, close) => {
+    let plan = { ok: [] };
+    const calc = () => {
+      plan = planGastos($('#gtxt', m).value); const nuevas = [...new Set(plan.ok.map(x => x.cat).filter(c => !gCats().includes(c)))];
+      $('#gplan', m).innerHTML = !$('#gtxt', m).value.trim() ? '' : plan.falta.length ? `<div class="warn">Falta la columna: ${plan.falta.join(', ')}.</div>`
+        : `<p><b>${plan.ok.length}</b> gastos para importar · ${money(sum(plan.ok, x => x.m))}${nuevas.length ? ` · categorías nuevas: ${esc(nuevas.join(', '))}` : ''}</p>${plan.err.length ? `<div class="warn">${plan.err.slice(0, 6).map(esc).join('<br>')}${plan.err.length > 6 ? `<br>y ${plan.err.length - 6} más (se saltean)` : ''}</div>` : ''}`;
+      $('#ggo', m).disabled = !plan.ok.length;
+    };
+    $('#gtxt', m).oninput = calc;
+    $('#gfile', m).onchange = e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { $('#gtxt', m).value = String(r.result); calc(); }; r.readAsText(f); };
+    $('#ggo', m).onclick = () => {
+      const nuevas = [...new Set(plan.ok.map(x => x.cat).filter(c => !gCats().includes(c)))];
+      if (nuevas.length) DB.put('settings', { ...settings(), id: 'main', catGastos: [...gCats(), ...nuevas] });
+      plan.ok.forEach(x => DB.put('gastos', { t: dayStart(x.f) + 12 * 3600000, creado: Date.now(), cat: x.cat, monto: x.m, desc: x.desc, prov: x.prov, provNombre: x.provNombre, comp: { tipo: '', num: '' }, pagos: [{ medio: x.medio, monto: x.m, caja: false }], medio: x.medio, deCaja: false, por: ME.name }));
+      close(); toast(`${plan.ok.length} gastos importados`);
+    };
+  });
+}
+
+/* ── Categorías de gastos ── */
+function gCatsTab(M) {
+  if (!gD1) [gD1, gD2] = ventasPer('mes');
+  const all = between('gastos', 't', gD1, gD2, () => route.v === 'compras' && render());
+  if (!all) { M.innerHTML = '<div class="vd-l"><p class="muted">Cargando…</p></div>'; return; }
+  const lista = gCats(), por = {}; all.forEach(g => { const k = g.cat || 'Sin categoría'; por[k] = por[k] || { n: 0, t: 0 }; por[k].n++; por[k].t += g.monto; });
+  const filas = [...lista, ...Object.keys(por).filter(k => !lista.includes(k))], tot = sum(all, g => g.monto);
+  gPage(M, 'Categorías de gastos', '<button class="btn pri" id="ncat">+ Nueva categoría</button>', `${perHtml(gD1, gD2)}
+    <div class="tbl-wrap"><table class="tbl click"><tr><th>Categoría</th><th class="r">Gastos</th><th class="r">Total del período</th><th class="r hm">%</th></tr>
+    ${filas.map(k => `<tr data-cat="${esc(k)}"><td>${esc(k)}${lista.includes(k) ? '' : ' <span class="pill warn">no está en la lista</span>'}</td><td class="r">${por[k]?.n || 0}</td><td class="r">${money(por[k]?.t || 0)}</td><td class="r hm">${tot && por[k] ? Math.round(por[k].t / tot * 100) : 0}%</td></tr>`).join('')}</table></div>
+    <p class="muted">Tocá una categoría para cambiarle el nombre o borrarla. Estas mismas categorías se eligen al cargar un gasto y aparecen en Reportes.</p>`);
+  perBind(M, (x, y) => { gD1 = x; gD2 = y; render(); });
+  $('#ncat', M).onclick = () => ask('Nueva categoría', [{ name: 'name', label: 'Nombre', ph: 'Ej: Gas, Packaging, Contador' }], v => {
+    const n = v.name.trim(); if (!n) return false;
+    if (gCats().some(c => norm(c) === norm(n))) { toast('Esa categoría ya existe', 1); return false; }
+    DB.put('settings', { ...settings(), id: 'main', catGastos: [...gCats(), n] }); toast('Categoría agregada');
+  });
+  $$('[data-cat]', M).forEach(r => r.onclick = () => editCatGasto(r.dataset.cat));
+}
+function editCatGasto(old) {
+  ask('Categoría de gastos', [{ name: 'name', label: 'Nombre', value: old }], v => {
+    const n = v.name.trim(); if (!n) return false;
+    if (n === old) return;
+    if (gCats().some(c => c !== old && norm(c) === norm(n))) { toast('Ya hay otra categoría con ese nombre', 1); return false; }
+    const l = gCats(), i = l.indexOf(old), nl = i < 0 ? [...l, n] : l.map(c => c === old ? n : c);
+    DB.put('settings', { ...settings(), id: 'main', catGastos: nl });
+    const mios = DB.list('gastos').filter(g => g.cat === old); mios.forEach(g => DB.put('gastos', { ...g, cat: n }));
+    toast(mios.length ? `Renombrada · ${mios.length} gastos actualizados` : 'Categoría renombrada');
+  }, 'Guardar', `<button type="button" class="btn ghost danger-t" onclick="this.closest('.modal-bg').remove();delCatGasto(decodeURIComponent('${encodeURIComponent(old)}'))">Borrar categoría</button>`);
+}
+function delCatGasto(name) {
+  const usan = DB.list('gastos').filter(g => g.cat === name).length;
+  if (usan) return toast(`“${name}” tiene ${usan} gastos cargados: cambiale el nombre en vez de borrarla`, 1);
+  const l = gCats(); if (l.length <= 1) return toast('Tiene que quedar al menos una categoría', 1);
+  confirmBox(`¿Borrar la categoría “${name}”?`, () => { DB.put('settings', { ...settings(), id: 'main', catGastos: l.filter(c => c !== name) }); toast('Categoría borrada'); }, 'Borrar');
+}
+
+/* ── Compras ── */
+function gComprasTab(M) {
+  if (!gD1) [gD1, gD2] = ventasPer('mes');
+  const all = between('compras', 't', gD1, gD2, () => route.v === 'compras' && render());
+  if (!all) { M.innerHTML = '<div class="vd-l"><p class="muted">Cargando…</p></div>'; return; }
+  const compras = all.slice().sort((a, b) => b.t - a.t), pmap = gPmap();
+  gPage(M, 'Compras', '<button class="btn pri" id="ncomp">+ Compra</button>', `${perHtml(gD1, gD2)}
+    <div class="vsum"><div><small>Compras</small><b>${compras.length}</b></div><div><small>Pendiente de pago</small><b class="${sum(compras, c => c.total - (c.pagado || 0)) > 0 ? 'bad' : ''}">${money(sum(compras, c => Math.max(0, c.total - (c.pagado || 0))))}</b></div><div class="tot"><small>Total comprado</small><b>${money(sum(compras, c => c.total))}</b></div></div>
+    <div class="tbl-wrap"><table class="tbl click"><tr><th>Fecha</th><th>Proveedor</th><th class="hide-m">Detalle</th><th class="r">Total</th><th class="r">Estado</th></tr>${compras.map(c => `<tr data-c="${c.id}"><td>${fecha(c.t)}</td><td>${esc(pmap[c.prov]?.name || c.provName || '—')}</td><td class="muted hide-m">${esc((c.items || []).map(i => num(i.qty) + ' ' + (DB.get('insumos', i.ins)?.name || i.n || '')).join(', ').slice(0, 70))}${c.factura ? ' · Fc ' + esc(c.factura) : ''}</td><td class="r">${money(c.total)}</td><td class="r">${(c.pagado || 0) >= c.total ? '<span class="pill ok">pagada</span>' : `<span class="pill warn">debe ${money(c.total - (c.pagado || 0))}</span>`}</td></tr>`).join('') || `<tr><td colspan="5">${empty('Sin compras en este período', 'Al cargar una compra con insumos, el stock y los costos se actualizan solos.')}</td></tr>`}</table></div>`);
+  perBind(M, (x, y) => { gD1 = x; gD2 = y; render(); });
+  $('#ncomp', M).onclick = () => editCompra({});
+  $$('[data-c]', M).forEach(r => r.onclick = () => editCompra(DB.get('compras', r.dataset.c)));
+}
+
+/* ── Proveedores ── */
+function gProvsTab(M) {
+  const provs = DB.list('proveedores').sort((a, b) => a.name.localeCompare(b.name));
+  const deudaProv = id => sum(DB.list('compras').filter(c => c.prov === id), c => c.total - (c.pagado || 0));
+  gPage(M, 'Proveedores', '<button class="btn pri" id="nprov">+ Proveedor</button>', `<div class="grid-cards">${provs.map(p => { const d = deudaProv(p.id); return `<div class="card click" data-p="${p.id}"><b>${esc(p.name)}</b><span class="muted">${esc(p.cat || '')}</span><small>${esc(p.tel || '')} ${esc(p.cuit ? '· CUIT ' + p.cuit : '')}</small>${d > 0 ? `<span class="pill warn">Le debés ${money(d)}</span>` : '<span class="pill ok">Al día</span>'}</div>`; }).join('') || empty('Sin proveedores', 'Cargá a tus proveedores para asociarles gastos y compras.')}</div>`);
+  $('#nprov', M).onclick = () => editProv({});
+  $$('[data-p]', M).forEach(b => b.onclick = () => verProv(DB.get('proveedores', b.dataset.p)));
+}
+
+
 function editProv(p) {
   ask(p.id ? p.name : 'Nuevo proveedor', [{ name: 'name', label: 'Nombre', value: p.name || '' }, { name: 'cat', label: 'Rubro', value: p.cat || '', ph: 'Carnicería, verdulería, bebidas…' }, { name: 'tel', label: 'Teléfono / WhatsApp', type: 'tel', value: p.tel || '' }, { name: 'cuit', label: 'CUIT', value: p.cuit || '' }, { name: 'nota', label: 'Notas (días de entrega, contacto…)', type: 'textarea', value: p.nota || '' }],
     v => { if (!v.name.trim()) return false; DB.put('proveedores', { ...p, ...v, name: v.name.trim() }); });
@@ -774,23 +1066,6 @@ function verProv(p) {
       toast('Pago registrado');
     }); });
   });
-}
-function editGasto(g) {
-  const s = settings(), provs = DB.list('proveedores');
-  ask(g.id ? 'Editar gasto' : 'Nuevo gasto', [
-    { name: 'cat', label: 'Categoría', type: 'select', options: s.catGastos, value: g.cat },
-    { name: 'monto', label: 'Monto', type: 'number', inputmode: 'numeric', value: g.monto ?? '' },
-    { name: 'desc', label: 'Detalle', value: g.desc || '' },
-    { name: 'fecha', label: 'Fecha', type: 'date', value: dayKey(g.t || Date.now()) },
-    { name: 'medio', label: 'Medio de pago', type: 'select', options: ['Transferencia', 'Efectivo (de caja)', 'Efectivo (aparte)', 'Débito automático', 'Tarjeta', 'Otro'], value: g.medio },
-    { name: 'prov', label: 'Proveedor (opcional)', type: 'select', options: [['', '—']].concat(provs.map(p => [p.id, p.name])), value: g.prov || '' }
-  ], v => {
-    if (!+v.monto) return false;
-    const t = v.fecha === dayKey(Date.now()) ? (g.t || Date.now()) : dayStart(v.fecha) + 12 * 3600000;
-    const deCaja = v.medio === 'Efectivo (de caja)';
-    if (deCaja && !g.id) { const c = openCash(); if (c) DB.put('moves', { cajaId: c.id, tipo: 'egreso', monto: +v.monto, concepto: v.cat + ' ' + v.desc, t: Date.now(), por: ME.name }); }
-    DB.put('gastos', { ...g, cat: v.cat, monto: +v.monto, desc: v.desc, t, medio: v.medio, prov: v.prov, deCaja, por: g.por || ME.name });
-  }, 'Guardar', g.id ? '<button type="button" class="btn ghost danger-t" onclick="this.closest(\'.modal-bg\').remove();confirmBox(\'¿Borrar gasto?\',()=>DB.del(\'gastos\',\'' + g.id + '\'),\'Borrar\')">Borrar gasto</button>' : '');
 }
 function editCompra(c) {
   const provs = DB.list('proveedores'), ins = DB.list('insumos').sort((a, b) => a.name.localeCompare(b.name));

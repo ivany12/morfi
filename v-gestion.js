@@ -56,8 +56,11 @@ function movCaja(tipo0) {
   ], v => {
     const tipo = tipo0 || v.tipo;
     if (!+v.monto) return false;
-    DB.put('moves', { cajaId: c.id, tipo, monto: +v.monto, concepto: v.concepto || '', t: Date.now(), por: ME.name });
-    if (tipo === 'egreso' && v.gasto) DB.put('gastos', { t: Date.now(), creado: Date.now(), cat: v.gasto, monto: +v.monto, medio: 'Efectivo', pagos: [{ medio: 'Efectivo', monto: +v.monto, caja: true }], desc: v.concepto || '', deCaja: true, cajaId: c.id, por: ME.name });
+    const mv = DB.put('moves', { cajaId: c.id, tipo, monto: +v.monto, concepto: v.concepto || '', t: Date.now(), por: ME.name });
+    if (tipo === 'egreso' && v.gasto) {
+      const gs = DB.put('gastos', { t: Date.now(), creado: Date.now(), cat: v.gasto, monto: +v.monto, medio: 'Efectivo', pagos: [{ medio: 'Efectivo', monto: +v.monto, caja: true }], desc: v.concepto || '', deCaja: true, cajaId: c.id, moveId: mv.id, por: ME.name });
+      DB.put('moves', { ...mv, gastoId: gs.id });
+    }
   });
 }
 function cerrarCajaDlg() {
@@ -136,16 +139,16 @@ const IC = { print: 'M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z', open: 'M14 4h6
 VIEWFN.ventas = el => {
   if (!ventasD1) [ventasD1, ventasD2] = ventasPer('hoy');
   el.classList.add('mdcol');
-  el.innerHTML = `${tabs([['hist', 'Historial'], ['mov', 'Movimientos de caja'], ['arq', 'Arqueos de caja'], ['desc', 'Descuentos']], vTab).replace('class="seg"', 'class="seg subbar"')}<div class="md" id="md"></div>`;
+  el.innerHTML = `${tabs([['hist', 'Historial'], ['mov', 'Movimientos de caja'], ['arq', 'Arqueos de caja'], ['desc', 'Descuentos']], vTab).replace('class="seg"', 'class="seg subbar"')}<div class="vd" id="vd"></div>`;
   $$('[data-tab]', el).forEach(b => b.onclick = () => { vTab = b.dataset.tab; vSel = null; render(); });
-  ({ hist: vHist, mov: vMov, arq: vArq, desc: vDesc }[vTab] || vHist)($('#md', el));
+  ({ hist: vHist, mov: vMov, arq: vArq, desc: vDesc }[vTab] || vHist)($('#vd', el));
 };
 // lado derecho: el detalle de lo que se eligió (en el celu reemplaza a la lista)
-function mdSide(M, html, bind) {
-  const side = $('.md-r', M); if (!side) return;
+function mdSide(M, html, bind, onBack) {
+  const side = $('.vd-r', M); if (!side) return;
   M.classList.toggle('has-sel', !!html);
-  side.innerHTML = html || '<div class="md-none"><span>‹</span> Elegí un registro para ver su detalle</div>';
-  const b = $('#mdback', side); if (b) b.onclick = () => { vSel = null; $$('.sel', M).forEach(x => x.classList.remove('sel')); mdSide(M, ''); };
+  side.innerHTML = html || '<div class="vd-none"><span>‹</span> Elegí un registro para ver su detalle</div>';
+  const b = $('#mdback', side); if (b) b.onclick = () => { onBack ? onBack() : (vSel = null); $$('.sel', M).forEach(x => x.classList.remove('sel')); mdSide(M, ''); };
   if (html && bind) bind(side);
 }
 const mdHead = (t, id, btns = '') => `<div class="dp-h"><button type="button" class="dp-back" id="mdback" aria-label="Volver a la lista">‹</button><b>${esc(t)}</b>${id ? `<span class="dp-id">${esc(id)}</span>` : ''}<span class="dp-btns">${btns}</span></div>`;
@@ -154,7 +157,7 @@ const dpIb = (id, t, path) => `<button type="button" class="dp-ib" id="${id}" ti
 /* ── Historial ── */
 function vHist(M) {
   const all = between('orders', 'creado', ventasD1, ventasD2, () => route.v === 'ventas' && render());
-  if (!all) { M.innerHTML = '<div class="md-l"><p class="muted">Cargando…</p></div>'; return; }
+  if (!all) { M.innerHTML = '<div class="vd-l"><p class="muted">Cargando…</p></div>'; return; }
   const base = all.filter(o => o.estado !== 'abierta' || o.items.length).sort((a, b) => b.creado - a.creado);
   const F = ventasFil, multi = ventasD1 !== ventasD2, caja = openCash();
   const uniq = f => [...new Set(base.map(f).flat().filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true }));
@@ -163,12 +166,12 @@ function vHist(M) {
     return base.filter(o => (!F.e || o.estado === F.e) && (!F.t || orderTab(o) === F.t) && (!F.z || vRep(o) === F.z) && (!F.m || (o.pagos || []).some(p => p.medio === F.m)) && (!F.mesa || (o.tipo === 'mesa' && o.mesa === F.mesa)) && (!F.turno || o.cajaId === F.turno)
       && (!q || norm([o.num, vTipoLbl(o), o.mesa ? 'mesa ' + o.mesa : '', o.cliente?.nombre, o.cliente?.tel, o.ref, o.items.map(i => i.n).join(' ')].join(' ')).includes(q)));
   };
-  M.innerHTML = `<section class="md-l"><div class="md-top"><h2>Historial</h2><div class="quick">${caja ? '<button class="btn" id="vcerrar">Cerrar caja</button>' : '<button class="btn" id="vabrir">Abrir caja</button>'}<button class="btn" id="csv">Exportar</button></div></div>
+  M.innerHTML = `<section class="vd-l"><div class="vd-top"><h2>Historial</h2><div class="quick">${caja ? '<button class="btn" id="vcerrar">Cerrar caja</button>' : '<button class="btn" id="vabrir">Abrir caja</button>'}<button class="btn" id="csv">Exportar</button></div></div>
     ${perHtml(ventasD1, ventasD2)}
     <div class="vfil">${fsel('ft', 'Turno', turnosEn(ventasD1, ventasD2).map(c => [c.id, turnoLbl(c)]), F.turno)}${fsel('fe', 'Estado de venta', [['cerrada', 'Cerradas'], ['abierta', 'En curso'], ['anulada', 'Anuladas']], F.e)}${fsel('fo', 'Tipo de venta', VTIPOS, F.t)}${fsel('fz', 'Cam / Rep', uniq(vRep), F.z)}${fsel('fm', 'Medio de pago', uniq(o => (o.pagos || []).map(p => p.medio)), F.m)}${fsel('fx', 'Mesa', uniq(o => o.tipo === 'mesa' ? o.mesa : ''), F.mesa)}
       <div class="vq">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 18)}<input id="vq" type="search" placeholder="Buscar cliente, producto o N°" autocomplete="off" value="${esc(F.q)}" aria-label="Buscar"></div>
       <button class="btn ghost sm" id="vclr" type="button" hidden>Limpiar filtros</button></div>
-    <div id="vres"></div></section><aside class="md-r"></aside>`;
+    <div id="vres"></div></section><aside class="vd-r"></aside>`;
   let fl = [];
   const draw = () => {
     fl = filtrar();
@@ -218,22 +221,22 @@ function vHist(M) {
 /* ── Movimientos de caja ── */
 function vMov(M) {
   const all = between('moves', 't', ventasD1, ventasD2, () => route.v === 'ventas' && render());
-  if (!all) { M.innerHTML = '<div class="md-l"><p class="muted">Cargando…</p></div>'; return; }
+  if (!all) { M.innerHTML = '<div class="vd-l"><p class="muted">Cargando…</p></div>'; return; }
   const F = vMovFil, cajas = Object.fromEntries(DB.list('cash').map(c => [c.id, c]));
   const rows = all.filter(m => (!F.tipo || m.tipo === F.tipo) && (!F.turno || m.cajaId === F.turno)).sort((a, b) => b.t - a.t);
   const signed = m => m.tipo === 'egreso' ? -m.monto : m.monto;
   const multi = ventasD1 !== ventasD2;
-  M.innerHTML = `<section class="md-l"><div class="md-top"><h2>Movimientos de caja</h2><div class="quick"><button class="btn" id="csv">Exportar</button><button class="btn pri" id="nmov">+ Nuevo movimiento</button></div></div>
+  M.innerHTML = `<section class="vd-l"><div class="vd-top"><h2>Movimientos de caja</h2><div class="quick"><button class="btn" id="csv">Exportar</button><button class="btn pri" id="nmov">+ Nuevo movimiento</button></div></div>
     ${perHtml(ventasD1, ventasD2)}
     <div class="vfil">${fsel('ft', 'Turno', turnosEn(ventasD1, ventasD2).map(c => [c.id, turnoLbl(c)]), F.turno)}${fsel('fo', 'Tipo', [['ingreso', 'Ingresos'], ['egreso', 'Retiros y gastos']], F.tipo)}<button class="btn ghost sm" id="vclr" type="button" ${F.tipo || F.turno ? '' : 'hidden'}>Limpiar filtros</button></div>
     <div class="vsum"><div><small>Registros</small><b>${rows.length}</b></div><div><small>Ingresos</small><b class="ok">${money(sum(rows.filter(m => m.tipo === 'ingreso'), m => m.monto))}</b></div><div><small>Retiros y gastos</small><b class="bad">${money(sum(rows.filter(m => m.tipo === 'egreso'), m => m.monto))}</b></div><div class="tot"><small>Total</small><b>${money(sum(rows, signed))}</b></div></div>
     <div class="tbl-wrap"><table class="tbl click"><tr><th>Fecha</th><th class="hm">Caja</th><th class="r">Monto</th><th>Tipo</th><th>Comentario</th></tr>
-    ${rows.map(m => `<tr data-mv="${m.id}" class="${vSel === m.id ? 'sel' : ''}"><td>${multi ? fecha(m.t).slice(0, 5) + ' ' : ''}${hhmm(m.t)}</td><td class="hm">${cajas[m.cajaId] ? fecha(cajas[m.cajaId].abierta).slice(0, 5) + ' ' + hhmm(cajas[m.cajaId].abierta) : '—'}</td><td class="r ${m.tipo === 'egreso' ? 'bad' : 'ok'}">${m.tipo === 'egreso' ? '−' : '+'}${money(m.monto)}</td><td>${m.tipo === 'egreso' ? 'Retiro / gasto' : 'Ingreso'}</td><td>${esc(m.concepto || '')}</td></tr>`).join('') || `<tr><td colspan="5">${empty('Sin movimientos en este período', 'Los ingresos, retiros y gastos en efectivo que cargues quedan acá.')}</td></tr>`}</table></div></section><aside class="md-r"></aside>`;
+    ${rows.map(m => `<tr data-mv="${m.id}" class="${vSel === m.id ? 'sel' : ''}"><td>${multi ? fecha(m.t).slice(0, 5) + ' ' : ''}${hhmm(m.t)}</td><td class="hm">${cajas[m.cajaId] ? fecha(cajas[m.cajaId].abierta).slice(0, 5) + ' ' + hhmm(cajas[m.cajaId].abierta) : '—'}</td><td class="r ${m.tipo === 'egreso' ? 'bad' : 'ok'}">${m.tipo === 'egreso' ? '−' : '+'}${money(m.monto)}</td><td>${m.tipo === 'egreso' ? 'Retiro / gasto' : 'Ingreso'}</td><td>${esc(m.concepto || '')}</td></tr>`).join('') || `<tr><td colspan="5">${empty('Sin movimientos en este período', 'Los ingresos, retiros y gastos en efectivo que cargues quedan acá.')}</td></tr>`}</table></div></section><aside class="vd-r"></aside>`;
   const side = () => {
     const m = vSel && DB.get('moves', vSel); if (!m) { vSel = null; return mdSide(M, ''); }
     const cj = cajas[m.cajaId], editable = !!cj && !cj.cerrada && can('anular');
     mdSide(M, `${mdHead('MOVIMIENTO', '', editable ? dpIb('mvdel', 'Eliminar movimiento', IC.trash) : '')}<div class="dp-body">${dpRow('Fecha', fecha(m.t) + ' ' + hhmm(m.t))}${dpRow('Tipo', m.tipo === 'egreso' ? 'Retiro / gasto en efectivo' : 'Ingreso de efectivo')}${dpRow('Monto', `<span class="${m.tipo === 'egreso' ? 'bad' : 'ok'}">${m.tipo === 'egreso' ? '−' : '+'}${money(m.monto)}</span>`)}${dpRow('Comentario', esc(m.concepto || ''))}${dpRow('Caja', cj ? esc(turnoLbl(cj)) : '')}${dpRow('Registrado por', esc(m.por || ''))}</div>`, s => {
-      $('#mvdel', s) && ($('#mvdel', s).onclick = () => confirmBox('¿Eliminar este movimiento? Cambia el efectivo esperado de la caja.', () => { DB.del('moves', m.id); vSel = null; toast('Movimiento eliminado'); }, 'Eliminar'));
+      $('#mvdel', s) && ($('#mvdel', s).onclick = () => confirmBox('¿Eliminar este movimiento? Cambia el efectivo esperado de la caja.' + (m.gastoId ? ' También se borra el gasto cargado con él.' : ''), () => { DB.del('moves', m.id); if (m.gastoId) DB.del('gastos', m.gastoId); vSel = null; toast('Movimiento eliminado'); }, 'Eliminar'));
     });
   };
   side();
@@ -251,12 +254,12 @@ function vArq(M) {
   const F = vArqFil, rows = turnosEn(ventasD1, ventasD2).filter(c => !F.e || (F.e === 'abierta' ? !c.cerrada : !!c.cerrada));
   const sm = c => c.cerrada && c.resumen ? { total: c.resumen.total, ing: c.resumen.ing, egr: c.resumen.egr, efectivo: c.resumen.esperado, por: c.resumen.por } : cashSummary(c);
   const abiertas = rows.filter(c => !c.cerrada), caja = openCash();
-  M.innerHTML = `<section class="md-l"><div class="md-top"><h2>Arqueos de caja</h2><div class="quick">${caja ? '<button class="btn" id="acerrar">Cerrar caja</button>' : '<button class="btn pri" id="aabrir">Abrir arqueo</button>'}<button class="btn" id="csv">Exportar</button></div></div>
+  M.innerHTML = `<section class="vd-l"><div class="vd-top"><h2>Arqueos de caja</h2><div class="quick">${caja ? '<button class="btn" id="acerrar">Cerrar caja</button>' : '<button class="btn pri" id="aabrir">Abrir arqueo</button>'}<button class="btn" id="csv">Exportar</button></div></div>
     ${perHtml(ventasD1, ventasD2)}
     <div class="vfil">${fsel('fe', 'Estado', [['abierta', 'Abiertas'], ['cerrada', 'Cerradas']], F.e)}<button class="btn ghost sm" id="vclr" type="button" ${F.e ? '' : 'hidden'}>Limpiar</button></div>
     <div class="vsum"><div><small>Cajas abiertas</small><b>${abiertas.length}</b></div><div><small>Saldo actual</small><b>${caja && settings().arqueoCiego && !can('anular') ? '•••' : money(caja ? cashSummary(caja).efectivo : 0)}</b></div><div><small>Total de ventas</small><b>${money(sum(rows, c => sm(c).total || 0))}</b></div><div><small>Entradas</small><b class="ok">${money(sum(rows, c => sm(c).ing || 0))}</b></div><div><small>Salidas</small><b class="bad">${money(sum(rows, c => sm(c).egr || 0))}</b></div></div>
     <div class="tbl-wrap"><table class="tbl click"><tr><th>Apertura</th><th>Cierre</th><th class="r">$ Sistema</th><th class="r">$ Usuario</th><th class="r">Diferencia</th><th>Estado</th></tr>
-    ${rows.map(c => { const x = sm(c); return `<tr data-cj="${c.id}" class="${vSel === c.id ? 'sel' : ''}"><td>${fecha(c.abierta)} ${hhmm(c.abierta)}</td><td>${c.cerrada ? fecha(c.cerrada) + ' ' + hhmm(c.cerrada) : '—'}</td><td class="r">${money(x.efectivo)}</td><td class="r">${c.cerrada ? money(c.contado) : '—'}</td><td class="r ${c.dif < 0 ? 'bad' : c.dif > 0 ? 'ok' : ''}">${c.cerrada ? money(c.dif) : '—'}</td><td><span class="pill ${c.cerrada ? '' : 'ok'}">${c.cerrada ? 'Cerrado' : 'Abierto'}</span></td></tr>`; }).join('') || `<tr><td colspan="6">${empty('Sin cajas en este período')}</td></tr>`}</table></div></section><aside class="md-r"></aside>`;
+    ${rows.map(c => { const x = sm(c); return `<tr data-cj="${c.id}" class="${vSel === c.id ? 'sel' : ''}"><td>${fecha(c.abierta)} ${hhmm(c.abierta)}</td><td>${c.cerrada ? fecha(c.cerrada) + ' ' + hhmm(c.cerrada) : '—'}</td><td class="r">${money(x.efectivo)}</td><td class="r">${c.cerrada ? money(c.contado) : '—'}</td><td class="r ${c.dif < 0 ? 'bad' : c.dif > 0 ? 'ok' : ''}">${c.cerrada ? money(c.dif) : '—'}</td><td><span class="pill ${c.cerrada ? '' : 'ok'}">${c.cerrada ? 'Cerrado' : 'Abierto'}</span></td></tr>`; }).join('') || `<tr><td colspan="6">${empty('Sin cajas en este período')}</td></tr>`}</table></div></section><aside class="vd-r"></aside>`;
   const side = () => {
     const c = vSel && DB.get('cash', vSel); if (!c) { vSel = null; return mdSide(M, ''); }
     if (c.cerrada) mdSide(M, `${mdHead('ARQUEO', 'Cerrado', dpIb('aprint', 'Imprimir cierre', IC.print))}<div class="dp-body"><div class="ticket-preview">${cierreHTML(c)}</div>${c.nota ? dpRow('Nota', esc(c.nota)) : ''}</div>`, s => { $('#aprint', s).onclick = () => queuePrint(cierreHTML(c), 'cierre'); });
@@ -279,15 +282,15 @@ function vArq(M) {
 /* ── Descuentos ── */
 function vDesc(M) {
   const all = between('orders', 'creado', ventasD1, ventasD2, () => route.v === 'ventas' && render());
-  if (!all) { M.innerHTML = '<div class="md-l"><p class="muted">Cargando…</p></div>'; return; }
+  if (!all) { M.innerHTML = '<div class="vd-l"><p class="muted">Cargando…</p></div>'; return; }
   const rows = all.filter(o => o.desc && o.desc.v && orderCalc(o).desc > 0 && o.estado !== 'abierta').sort((a, b) => b.creado - a.creado);
   const tot = sum(rows, o => orderCalc(o).desc), vend = sum(rows.filter(o => o.estado === 'cerrada'), o => orderCalc(o).total);
   const multi = ventasD1 !== ventasD2;
-  M.innerHTML = `<section class="md-l"><div class="md-top"><h2>Descuentos</h2><div class="quick"><button class="btn" id="csv">Exportar</button></div></div>
+  M.innerHTML = `<section class="vd-l"><div class="vd-top"><h2>Descuentos</h2><div class="quick"><button class="btn" id="csv">Exportar</button></div></div>
     ${perHtml(ventasD1, ventasD2)}
     <div class="vsum"><div><small>Registros</small><b>${rows.length}</b></div><div class="tot"><small>Total descontado</small><b>${money(tot)}</b></div><div><small>Sobre lo vendido</small><b>${vend + tot ? Math.round(tot / (vend + tot) * 1000) / 10 : 0}%</b></div></div>
     <div class="tbl-wrap"><table class="tbl click"><tr><th>Fecha</th><th>Venta</th><th>Descuento</th><th class="hm">Motivo</th><th class="hm">Aplicó</th><th class="r">Descontado</th><th class="r">Total venta</th></tr>
-    ${rows.map(o => `<tr data-o="${o.id}" class="${vSel === o.id ? 'sel' : ''}${o.estado === 'anulada' ? ' anul' : ''}"><td>${multi ? fecha(o.creado).slice(0, 5) + ' ' : ''}${hhmm(o.creado)}</td><td>#${o.num} · ${esc(o.tipo === 'mesa' ? 'Mesa ' + o.mesa : vTipoLbl(o))}</td><td>${o.desc.tipo === '%' ? o.desc.v + '%' : money(o.desc.v)}</td><td class="hm">${esc(o.desc.motivo || '')}</td><td class="hm">${esc(o.desc.por || '')}</td><td class="r">${money(orderCalc(o).desc)}</td><td class="r">${money(orderCalc(o).total)}</td></tr>`).join('') || `<tr><td colspan="7">${empty('Sin descuentos en este período')}</td></tr>`}</table></div></section><aside class="md-r"></aside>`;
+    ${rows.map(o => `<tr data-o="${o.id}" class="${vSel === o.id ? 'sel' : ''}${o.estado === 'anulada' ? ' anul' : ''}"><td>${multi ? fecha(o.creado).slice(0, 5) + ' ' : ''}${hhmm(o.creado)}</td><td>#${o.num} · ${esc(o.tipo === 'mesa' ? 'Mesa ' + o.mesa : vTipoLbl(o))}</td><td>${o.desc.tipo === '%' ? o.desc.v + '%' : money(o.desc.v)}</td><td class="hm">${esc(o.desc.motivo || '')}</td><td class="hm">${esc(o.desc.por || '')}</td><td class="r">${money(orderCalc(o).desc)}</td><td class="r">${money(orderCalc(o).total)}</td></tr>`).join('') || `<tr><td colspan="7">${empty('Sin descuentos en este período')}</td></tr>`}</table></div></section><aside class="vd-r"></aside>`;
   const side = () => {
     const o = vSel && DB.get('orders', vSel); if (!o) { vSel = null; return mdSide(M, ''); }
     const c = orderCalc(o);
