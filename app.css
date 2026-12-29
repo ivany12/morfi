@@ -777,3 +777,20 @@ tr.grp-h td{background:var(--bg3);padding:6px 12px;font-size:12px;text-transform
 .xm-b:active{transform:scale(.97)}
 .fx-join{margin-top:10px;width:100%;border:1px solid #bbb;background:transparent;color:#555;border-radius:3px;padding:11px;font:700 13px var(--font);cursor:pointer}
 .fx-join:hover{background:rgba(0,0,0,.05)}
+
+/* ───────── Pedidos (mostrador / delivery): tablero a la izquierda y la venta en el mismo panel del salón ───────── */
+.fx-xm.solid{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}.fx-xm.solid:hover{filter:brightness(.94);background:var(--acc)}
+.fx-board{display:flex;flex-direction:column;gap:12px}
+.fx-board .inbox{margin:0}.fx-board .inbox h3{margin:0 0 8px;color:#b3261e}
+.fx-board .cols{padding-bottom:0}
+.fx-board .col{background:#eceae4;border:1px solid #d6d3c8;color:#222}
+.fx-board .col h3{color:#222;font-size:13px;text-transform:uppercase;letter-spacing:.05em}
+.fx-board .col h3 span{background:#666;color:#fff;border-radius:3px;min-width:20px;text-align:center;padding:0 5px;font-size:12px}
+.fx-board .card{background:#fff;color:#222;border:1px solid #d6d3c8;box-shadow:none}
+.fx-board .card.ord{border-left:5px solid #cc3333}.fx-board .card.ord:hover{background:#fffaf0}
+.fx-board .card.ord.sel{outline:3px solid var(--acc);outline-offset:-1px;background:#fff9de}
+.fx-board .card .muted,.fx-board .muted{color:#777}
+.fx-board .pad{padding:6px 4px}
+.fx-head .fx-et{margin-left:auto;font-size:12px;font-weight:700;letter-spacing:.04em;background:rgba(0,0,0,.22);border-radius:3px;padding:4px 9px;text-transform:uppercase}
+.fx-head.ordh.free .fx-et{background:rgba(0,0,0,.18)}
+.fx-info .dir{display:block;color:#555;margin-top:2px}

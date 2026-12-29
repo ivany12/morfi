@@ -382,9 +382,11 @@ BUS.on('*', c => {
 });
 setInterval(() => { if (['salon', 'pedidos', 'cocina'].includes(route.v)) render(true); }, 30000);
 const VIEWFN = {};
+let ordWatch = null; // pedido de mostrador/delivery que se está mirando en este equipo: si queda vacío y te vas, se descarta
 function render(soft) {
   if (!window.__started) return;
   parse();
+  if (ordWatch && !(route.v === 'orden' && route.id === ordWatch)) { const id = ordWatch; ordWatch = null; dropIfEmpty(id); }
   if (!ME) { if (soft && $('.login .keys')) return; return viewLogin(); }
   const allowed = viewsOf(ME.role);
   if (route.v === 'orden' && route.id) {
@@ -412,7 +414,7 @@ function shell(view, soft) {
   const inN = DB.list('inbox').filter(i => i.estado === 'nuevo').length;
   const res = DB.list('reservas').filter(r => r.fecha === dayKey(Date.now()) && ['pendiente', 'confirmada'].includes(r.estado)).length;
   const badge = { cocina: kdsN, pedidos: inN, reservas: res };
-  const allowed = viewsOf(ME.role), cur = route.v === 'orden' ? 'salon' : route.v;
+  const allowed = viewsOf(ME.role), ordTipo = route.v === 'orden' && route.id ? (DB.get('orders', route.id) || {}).tipo : null, cur = route.v === 'orden' ? (ordTipo && ordTipo !== 'mesa' ? 'pedidos' : 'salon') : route.v;
   const order = NAV_ORDER.filter(v => allowed.includes(v)).concat(allowed.filter(v => !NAV_ORDER.includes(v)));
   const tab = v => `<a href="#${v}" class="${cur === v ? 'on' : ''}" title="${esc(VIEWS[v][0])}">${icon(VIEWS[v][1], 22)}<span>${esc(v === 'compras' ? 'Compras' : VIEWS[v][0])}</span>${badge[v] ? `<b class="badge ${v === 'pedidos' ? 'hot' : ''}">${badge[v]}</b>` : ''}</a>`;
   const caja = openCash();

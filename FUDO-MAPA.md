@@ -128,10 +128,9 @@ Fudo mirado de nuevo en solo lectura (no se tocó nada). Lo que se copió:
 - **Celular**: sin mesa elegida solo se ve el plano; al elegir una, el panel ocupa toda la pantalla con "‹ Mesas".
 
 **Diferencias con Fudo que quedaron a propósito o pendientes**
-- Fudo **no tiene botón "Enviar a cocina"**; acá se mantiene abajo ("Enviar a cocina (N)", solo si hay algo pendiente) hasta que Ivan diga cómo sale la comanda en Fudo (¿sola al agregar o al salir de la mesa?).
+- ~~Fudo no tiene botón "Enviar a cocina"~~: sí tiene, se llama **"Confirmar pedido"** y la comanda sale al tocarlo, después de tomarle el pedido al cliente (Ivan, 29/12). En Morfi el botón de abajo del panel dice igual: "Confirmar pedido (N)" (solo aparece si hay algo pendiente).
 - El ✓ de la barra VENTA se mapeó a "pedir la cuenta" (precuenta): el significado real en Fudo no está verificado.
 - Sin implementar todavía: "+ Añadir venta" (varias ventas en una mesa), "Mover productos" y "Etiqueta de venta".
-- Mostrador y delivery siguen en pantalla completa (`#orden/<id>`) con el diseño anterior; falta pasarlos al mismo panel.
 - Pruebas: 20 scripts de punta a punta (t_mesa 85, t_sel 22, t_order 58, t_fudo 28, t_flow 22, etc.), todos en verde.
 
 ## Salón: el 3D es el local real + mesas extra 6 y 8 (27/12 noche)
@@ -145,3 +144,14 @@ Fudo mirado de nuevo en solo lectura (no se tocó nada). Lo que se copió:
   - En la mesa libre aparece **"Juntar de nuevo con la mesa X"** para deshacer la separación.
   - La Lista no muestra las no armadas.
 - Pendiente: ver con Ivan qué detalles de la maqueta no coinciden con el local real.
+
+## Mostrador y delivery con el mismo panel del salón (29/12)
+Ivan: seguir con "Mostrador y delivery con el panel del salón". La comanda sale al tocar **Confirmar pedido**.
+- **Pedidos** ahora es como el Salón: barra gris con "PEDIDOS" (contador), "⚡ Venta rápida" y "＋ Nuevo pedido"; el tablero (Nuevos / En preparación / Listos / En camino, más los pedidos online por aceptar) queda a la izquierda y a la derecha el panel. Sin pedido elegido, la derecha dice "Elegí un pedido" y tiene "Ir a pedido" (Enter: por número, nombre, teléfono, dirección o N° de app).
+- **Tocar una tarjeta** abre ese pedido en el panel (`#orden/<id>`) sin salir de la pantalla; la tarjeta elegida lleva el aro amarillo y se actualiza sola al cargar. En el celu se ve el tablero o el panel (nunca los dos), con "‹ Pedidos" para volver.
+- **El panel es el mismo de las mesas** (`orderUI`, modo `BOARD`): cabecera con "MOSTRADOR #N" / "TELÉFONO/WHATSAPP #N" / "PEDIDOSYA #N" y la etapa (Nuevo, En preparación, Listo, En camino), barra VENTA con ✎ (Cliente y envío, Nota del pedido, Anular venta), línea con cliente · canal · mozo · fecha, y debajo teléfono, dirección, zona y envío; ADICIONAR con ＋, buscador, favoritos, bloque amarillo de desplegables, una línea por unidad, total (con Envío) y al pie **Confirmar pedido (N)**, "% Aplicar descuento" y **Cobrar $X**. No tiene personas ni precuenta (son de mesa). Tocar el nombre abre "Datos del cliente" con el envío.
+- **Después de Confirmar pedido** sale la comanda, el pedido pasa a "En preparación" y el panel sigue abierto para cobrar. Después de **Cobrar** se vuelve al tablero.
+- **Un pedido vacío no deja rastro**: si no tiene productos, cliente, N° de app, nota ni pagos y te vas (otra pestaña del menú, otra tarjeta, "Pedidos", "Venta rápida"), se borra solo (`dropIfEmpty`, `ordWatch`). Un delivery con cliente pero sin productos queda en el tablero con "Cargar productos →".
+- Los pedidos **ya cerrados** (cobrados, desde Ventas) siguen en pantalla completa con "Reimprimir ticket" y "Reabrir".
+- El menú de arriba marca "Pedidos" (antes marcaba "Salón") cuando se está en un pedido de mostrador o delivery.
+- Pruebas: `t_board` (35), `t_order` reescrito para el panel (48), y adaptados `t_ped`, `t_ux`, `t_flow`.

@@ -324,14 +324,20 @@ function nuevoPedido() {
     };
   });
 }
-VIEWFN.pedidos = el => {
-  const s = settings();
+// Tablero de pedidos (mostrador / delivery / apps / online). Se usa en la pantalla Pedidos y a la izquierda del panel de cada pedido (como el plano en el salón).
+function boardData() {
   const hoy = dayKey(Date.now());
   const os = DB.list('orders').filter(o => o.tipo !== 'mesa' && o.estado !== 'anulada' && (o.estado === 'abierta' || (o.etapa !== 'entregado' && dayKey(o.creado) === hoy))).sort((a, b) => a.creado - b.creado);
   const inbox = DB.list('inbox').filter(i => i.estado === 'nuevo').sort((a, b) => a.t - b.t);
   const hayDel = os.some(o => o.cliente?.dir || o.etapa === 'camino');
   const cols = Object.keys(FLOWN).filter(st => st !== 'camino' || hayDel);
-  el.innerHTML = `<div class="page"><div class="bar"><div><h2>Pedidos</h2><p class="muted">${os.length} activos</p></div><div class="quick"><button class="btn" id="vr" title="Mostrador al paso: abre el ticket vacío, sin preguntar nada">⚡ Venta rápida</button><button class="btn pri" id="np">+ Nuevo pedido</button></div></div>
+  return { os, inbox, cols };
+}
+function boardHtml(sel) {
+  const { os, inbox, cols } = boardData();
+  return `<div class="fx-zt"><div class="fx-zones"><button type="button" class="fx-z on" tabindex="-1">Pedidos${os.length ? `<i class="fb busy">${os.length}</i>` : ''}</button></div>
+    <div class="fx-zt-r"><button type="button" class="fx-xm" id="vr" title="Mostrador al paso: abre el ticket vacío, sin preguntar nada">⚡ Venta rápida</button><button type="button" class="fx-xm solid" id="np">＋ Nuevo pedido</button></div></div>
+    <div class="fx-plan fx-board" data-keep="map">
     ${inbox.length ? `<section class="inbox"><h3>Pedidos online por aceptar</h3>${inbox.map(i => `<div class="card in">
       <div class="row"><b>${esc(i.cliente?.nombre || '')} · ${i.tipo === 'delivery' ? 'Delivery' : i.tipo === 'mesa' ? 'Mesa ' + esc(i.mesa) : 'Retira'}</b><span class="muted">${hhmm(i.t)} · ${mins(i.t)} min</span></div>
       <div class="muted">${esc(i.cliente?.tel || '')} ${esc(i.cliente?.dir || '')}</div>
@@ -343,23 +349,49 @@ VIEWFN.pedidos = el => {
     return `<section class="col ${l.length ? '' : 'vacio'}"><h3>${FLOWN[st]} <span>${l.length}</span></h3>${l.map(o => {
       const c = orderCalc(o);
       const next = !o.items.length ? 'Cargar productos →' : st === 'nuevo' ? 'A preparar →' : st === 'cocina' ? 'Listo →' : st === 'listo' ? (o.cliente?.dir ? 'Despachar →' : 'Entregado') : 'Entregado';
-      return `<div class="card ord" data-o="${o.id}"><div class="row"><b>#${o.num} ${esc(o.canal)}</b><span class="t ${mins(o.creado) > 40 ? 'late' : ''}">${mins(o.creado)} min</span></div>
+      return `<div class="card ord ${o.id === sel ? 'sel' : ''}" data-o="${o.id}"><div class="row"><b>#${o.num} ${esc(o.canal)}</b><span class="t ${mins(o.creado) > 40 ? 'late' : ''}">${mins(o.creado)} min</span></div>
         <div>${esc(o.cliente?.nombre || '')}${o.ref ? ' · app #' + esc(o.ref) : ''}</div>${o.cliente?.dir ? `<div class="muted">${esc(o.cliente.dir)}</div>` : ''}
         ${o.repartidor ? `<div class="muted">Repartidor: ${esc(o.repartidor)}${o.entregaT ? ' · entregó' : ''}</div>` : ''}${o.linkEnviado ? '<div class="muted">link de seguimiento enviado</div>' : ''}
         <div class="row"><span class="muted">${sum(o.items, i => i.q)} ítems · ${money(c.total)}</span>${o.items.length ? (c.resta <= 0 ? '<span class="pill ok">pagado</span>' : '<span class="pill warn">a cobrar</span>') : ''}</div>
         <div class="act">${o.cliente?.dir && o.cliente?.tel ? `<button class="btn sm" data-trk="${o.id}">${o.track ? 'Reenviar link' : 'Enviar link'}</button>` : ''}<button class="btn sm pri" data-next="${o.id}">${next}</button></div></div>`;
     }).join('') || '<p class="muted pad">—</p>'}</section>`;
   }).join('')}</div>`}</div>`;
-  $('#np', el).onclick = () => nuevoPedido();
+}
+// Un pedido vacío (sin productos, cliente, número de app, nota ni pagos) no deja nada: se descarta al irse de él.
+function dropIfEmpty(id) {
+  const o = id && DB.get('orders', id);
+  if (o && o.estado === 'abierta' && o.tipo !== 'mesa' && !o.items.length && !(o.pagos || []).length && !o.nota && !o.ref && !o.cliente && !o.inbox) DB.del('orders', id);
+}
+function boardBind(el, sel) {
+  const s = settings();
+  $('#np', el).onclick = () => { dropIfEmpty(sel); nuevoPedido(); };
   $('#vr', el).onclick = () => {
+    dropIfEmpty(sel);
     const n = newOrder({ tipo: 'mostrador', canal: s.canales.includes('Mostrador') ? 'Mostrador' : (s.canales[0] || 'Mostrador'), etapa: 'nuevo', cliente: null });
     go('orden', n.id);
   };
-  $$('.ord', el).forEach(c => c.onclick = e => { if (!e.target.closest('[data-next],[data-trk]')) go('orden', c.dataset.o); });
-  $$('[data-next]', el).forEach(b => b.onclick = () => { const o = DB.get('orders', b.dataset.next); if (!o.items.length) return go('orden', o.id); advance(o); });
+  $$('.ord', el).forEach(c => c.onclick = e => { if (!e.target.closest('[data-next],[data-trk]') && c.dataset.o !== sel) { dropIfEmpty(sel); go('orden', c.dataset.o); } });
+  $$('[data-next]', el).forEach(b => b.onclick = () => { const o = DB.get('orders', b.dataset.next); if (!o.items.length) { if (b.dataset.next !== sel) dropIfEmpty(sel); return go('orden', o.id); } advance(o); });
   $$('[data-trk]', el).forEach(b => b.onclick = () => sendTrack(b.dataset.trk));
   $$('[data-acc]', el).forEach(b => b.onclick = () => acceptOnline(DB.get('inbox', b.dataset.acc)));
   $$('[data-rej]', el).forEach(b => b.onclick = () => ask('Rechazar pedido online', [{ name: 'motivo', label: 'Motivo (lo ve el cliente)', value: 'No podemos tomarlo ahora' }], v => DB.put('inbox', { ...DB.get('inbox', b.dataset.rej), estado: 'rechazado', motivo: v.motivo }), 'Rechazar'));
+}
+// "Ir a pedido": barra gris arriba del panel (como "Ir a mesa" en el salón). Enter abre el pedido por número, nombre, teléfono o dirección.
+const gotoPedidoHtml = () => `<div class="fx-goto">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 16)}<input id="gop" placeholder="Ir a pedido (N° o nombre)" autocomplete="off" aria-label="Ir a pedido"></div>`;
+function gotoPedidoBind(el, sel) {
+  const g = $('#gop', el); if (!g) return;
+  g.onkeydown = e => {
+    if (e.key !== 'Enter') return; e.preventDefault();
+    const v = norm(g.value.trim().replace(/^#/, '')); if (!v) return;
+    const os = boardData().os;
+    const o = os.find(x => String(x.num) === v) || os.find(x => norm([x.cliente?.nombre, x.cliente?.tel, x.cliente?.dir, x.ref, x.canal].filter(Boolean).join(' ')).includes(v));
+    if (!o) return toast('No hay un pedido «' + g.value.trim() + '»', 1);
+    g.value = ''; if (o.id !== sel) { dropIfEmpty(sel); go('orden', o.id); }
+  };
+}
+VIEWFN.pedidos = el => {
+  el.innerHTML = `<div class="fx"><section class="fx-map">${boardHtml(null)}</section><aside class="fx-side">${gotoPedidoHtml()}<div class="fx-none"><span>‹</span> Elegí un pedido</div></aside></div>`;
+  boardBind(el, null); gotoPedidoBind(el, null);
 };
 function advance(o) {
   const st = o.etapa || 'nuevo';
@@ -463,7 +495,10 @@ VIEWFN.orden = el => {
 // Pantalla del pedido. P = null: pantalla completa (mostrador, delivery, pedidos ya cerrados).
 // P = {mesa, mapInner, bindMap, resv}: panel de una mesa dentro del salón (el plano queda a la izquierda, como en Fudo).
 function orderUI(el, o, P) {
-  const PANEL = !!P;
+  const PANEL = !!P; // panel de una mesa dentro del salón
+  const BOARD = !PANEL && o.estado === 'abierta' && o.tipo !== 'mesa'; // mostrador / delivery / apps: el mismo panel, con el tablero de pedidos a la izquierda
+  const FX = PANEL || BOARD;
+  if (BOARD) ordWatch = o.id;
   // el pedido de una mesa libre recién se crea cuando se carga algo (primer producto, personas, nota...): mirar mesas no deja pedidos vacíos
   const peek = () => o.id ? DB.get('orders', o.id) : o;
   const ensure = () => {
@@ -480,8 +515,8 @@ function orderUI(el, o, P) {
   const cats = DB.list('cats').sort((a, b) => a.pos - b.pos);
   const prods = DB.list('prods').filter(p => p.active !== false && p.sellAlone !== false).sort((a, b) => a.pos - b.pos);
   const okey = PANEL ? 'm:' + P.mesa : o.id; // en el panel la clave es la mesa: crear el pedido a mitad de carga no reinicia nada
-  if (lastOrder !== okey) { lastOrder = okey; catSel = null; mobTab = 'carta'; ordQ = ''; ordOpen = PANEL ? null : ordWant; if (PANEL && ordWant) ordFlash = ordWant; ordWant = null; mobAuto = false; cartaOpen = false; paxOpen = false; fxDraft = null; }
-  else if (ordWant) { if (PANEL) ordFlash = ordWant; else ordOpen = ordWant; ordWant = null; }
+  if (lastOrder !== okey) { lastOrder = okey; catSel = null; mobTab = 'carta'; ordQ = ''; ordOpen = FX ? null : ordWant; if (FX && ordWant) ordFlash = ordWant; ordWant = null; mobAuto = false; cartaOpen = false; paxOpen = false; fxDraft = null; }
+  else if (ordWant) { if (FX) ordFlash = ordWant; else ordOpen = ordWant; ordWant = null; }
   // "Frecuentes": los favoritos que marcaste + lo más vendido (ventas cerradas, para que no se reordene mientras cargás)
   const fav = prods.filter(p => p.fav).slice(0, 16);
   { const m = {}; DB.list('orders').forEach(x => { if (x.estado === 'cerrada') (x.items || []).forEach(i => { m[i.pid] = (m[i.pid] || 0) + i.q; }); });
@@ -551,22 +586,30 @@ function orderUI(el, o, P) {
       <label><span>Camarero</span><select id="fmozo">${mozoOpts(fxDraft.mozo).map(n => `<option ${n === fxDraft.mozo ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <label><span>Comentario</span><textarea id="fnota" rows="2" maxlength="200">${esc(fxDraft.nota)}</textarea></label>
       <button type="button" class="fx-open" id="fopen" ${+fxDraft.pax > 0 ? '' : 'disabled'}>Abrir mesa</button>${(settings().extras || []).find(x => x.n === P.mesa) ? `<button type="button" class="fx-join" id="fjoin">Juntar de nuevo con la mesa ${esc((settings().extras || []).find(x => x.n === P.mesa).from)}</button>` : ''}</form>`;
-  const fxHead = `<div class="fx-head ${stCls}"><button type="button" class="fx-back only-narrow" id="back" aria-label="Volver a las mesas">‹ Mesas</button><b>MESA ${esc(P ? P.mesa : '')}</b></div>`;
+  const ETAPA = { nuevo: 'Nuevo', cocina: 'En preparación', listo: 'Listo', camino: 'En camino', entregado: 'Entregado' };
+  const fxHead = BOARD
+    ? `<div class="fx-head ordh ${o.etapa === 'listo' ? 'free' : o.etapa === 'camino' ? 'bill' : 'busy'}"><button type="button" class="fx-back only-narrow" id="back" aria-label="Volver a los pedidos">‹ Pedidos</button><b>${esc((o.canal || 'Pedido').toUpperCase())} #${esc(o.num)}</b><span class="fx-et">${esc(ETAPA[o.etapa || 'nuevo'] || '')}</span></div>`
+    : `<div class="fx-head ${stCls}"><button type="button" class="fx-back only-narrow" id="back" aria-label="Volver a las mesas">‹ Mesas</button><b>MESA ${esc(P ? P.mesa : '')}</b></div>`;
+  const cli = o.cliente || {};
   const fxSaleHtml = () => `<div class="fx-sale"><b>VENTA ${esc(o.num)}</b><span class="fx-sp"></span>
-      <button type="button" class="fx-ib ${o.cuenta ? 'on' : ''}" id="cuenta" title="Precuenta: pedir la cuenta" aria-label="Precuenta">✓</button>
+      ${BOARD ? '' : `<button type="button" class="fx-ib ${o.cuenta ? 'on' : ''}" id="cuenta" title="Precuenta: pedir la cuenta" aria-label="Precuenta">✓</button>`}
       <button type="button" class="fx-ib" id="mas" title="Editar venta" aria-haspopup="menu" aria-expanded="false" aria-label="Editar venta">✎</button>
-      <div class="fx-pop" id="masp" role="menu" hidden><button type="button" id="editv" role="menuitem">Editar venta</button><button type="button" id="mover" role="menuitem">Mover venta</button><button type="button" id="anular" class="danger-t" role="menuitem">${o.items.length ? 'Anular venta' : 'Borrar venta'}</button></div></div>
-    <div class="fx-info"><button type="button" class="lnk" id="paxe" title="Cambiar la cantidad de personas"><b>${o.pax ? o.pax + ' persona' + (o.pax > 1 ? 's' : '') : 'Cargar personas'}</b></button>, ${esc(o.mozo || o.por || '')}, ${fecha(o.creado)} ${hhmm(o.creado)}${o.cliente && o.cliente.nombre ? ` · <b>${esc(o.cliente.nombre)}</b>` : ''}${o.nota ? `<span class="nota">» ${esc(o.nota)}</span>` : ''}${o.cliente && o.cliente.id && saldoCliente(o.cliente.id) > 0 ? ` <span class="pill warn">Debe ${money(saldoCliente(o.cliente.id))}</span>` : ''}</div>
+      <div class="fx-pop" id="masp" role="menu" hidden>${BOARD
+        ? `<button type="button" id="cli" role="menuitem">Cliente y envío</button><button type="button" id="nota" role="menuitem">Nota del pedido${o.nota ? ' ✓' : ''}</button><button type="button" id="anular" class="danger-t" role="menuitem">${o.items.length ? 'Anular venta' : 'Borrar venta'}</button>`
+        : `<button type="button" id="editv" role="menuitem">Editar venta</button><button type="button" id="mover" role="menuitem">Mover venta</button><button type="button" id="anular" class="danger-t" role="menuitem">${o.items.length ? 'Anular venta' : 'Borrar venta'}</button>`}</div></div>
+    <div class="fx-info">${BOARD
+      ? `<button type="button" class="lnk" data-cli title="Cliente y envío"><b>${esc(cli.nombre || (o.ref ? 'App #' + o.ref : '') || 'Cargar cliente')}</b></button>, ${esc(o.canal || '')}, ${esc(o.mozo || o.por || '')}, ${fecha(o.creado)} ${hhmm(o.creado)}${o.ref && cli.nombre ? ` · app #${esc(o.ref)}` : ''}${cli.tel ? ` · ${esc(cli.tel)}` : ''}${cli.dir ? `<span class="dir">${esc(cli.dir)}${o.zona ? ' · ' + esc(o.zona) : ''}${o.envio ? ' · envío ' + money(o.envio) : ''}</span>` : ''}${o.pagoPref ? ` <span class="pill">Paga con: ${esc(o.pagoPref)}</span>` : ''}${o.nota ? `<span class="nota">» ${esc(o.nota)}</span>` : ''}${cli.id && saldoCliente(cli.id) > 0 ? ` <span class="pill warn">Debe ${money(saldoCliente(cli.id))}</span>` : ''}`
+      : `<button type="button" class="lnk" id="paxe" title="Cambiar la cantidad de personas"><b>${o.pax ? o.pax + ' persona' + (o.pax > 1 ? 's' : '') : 'Cargar personas'}</b></button>, ${esc(o.mozo || o.por || '')}, ${fecha(o.creado)} ${hhmm(o.creado)}${o.cliente && o.cliente.nombre ? ` · <b>${esc(o.cliente.nombre)}</b>` : ''}${o.nota ? `<span class="nota">» ${esc(o.nota)}</span>` : ''}${o.cliente && o.cliente.id && saldoCliente(o.cliente.id) > 0 ? ` <span class="pill warn">Debe ${money(saldoCliente(o.cliente.id))}</span>` : ''}`}</div>
     <div class="fx-bar"><span>ADICIONAR</span><button type="button" class="fx-ib" id="fxcfg" title="Opciones" aria-haspopup="menu" aria-expanded="false" aria-label="Opciones de adicionar">⚙</button>
       <div class="fx-pop" id="fxcfgp" role="menu" hidden><button type="button" id="fxfav" role="menuitemcheckbox" aria-checked="${fxFavOn}">${fxFavOn ? '✓ ' : ''}Mostrar favoritos</button><button type="button" id="fxhora" role="menuitemcheckbox" aria-checked="${fxHoraOn}">${fxHoraOn ? '✓ ' : ''}Mostrar hora de adición</button></div></div>
     <div class="fx-add"><button type="button" class="fx-plus" id="plus" aria-label="Adicionar: carta completa" title="Adicionar (carta completa)">+</button><div class="sd-q"><input class="search" id="q" data-live placeholder="Buscar producto…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Buscar producto"><button class="sclr" id="qx" type="button" aria-label="Borrar búsqueda" hidden>×</button><div class="qres" id="qres" role="listbox" hidden></div></div></div>
     ${fxFavOn && fav.length ? `<div class="favs" role="group" aria-label="Favoritos">${fav.slice(0, 10).map(p => `<button type="button" class="fc" data-fp="${p.id}">${esc(p.name)}${pendQ.get(p.id) ? `<i>${pendQ.get(p.id)}</i>` : ''}</button>`).join('')}</div>` : ''}
     <div class="fx-scroll" data-keep="items">${o.items.some(i => !i.sent) ? `<div class="fx-yel">${o.items.map((it, i) => !it.sent && (itGroups(it).length || ordOpen === it.id) ? fxPendHtml(it, i) : '').join('')}</div>` : ''}
       <div class="fx-items">${o.items.map((it, i) => fxLineHtml(it, i)).join('') || `<p class="fx-vacio">Sin productos: buscá arriba o tocá +</p>`}</div></div>
-    <div class="fx-tot">${c.desc || o.envio || o.propina || c.pagado ? `<div class="fx-sub">${c.desc ? `<div><span>Descuento ${o.desc.tipo === '%' ? o.desc.v + '%' : ''}</span><span>−${money(c.desc)}</span></div>` : ''}${o.propina ? `<div><span>Propina</span><span>${money(o.propina)}</span></div>` : ''}${c.pagado ? `<div><span>Pagado</span><span>${money(c.pagado)}</span></div>` : ''}</div>` : ''}<div class="fx-big"><span>${c.pagado && c.resta > 0 ? 'Falta:' : 'Total:'}</span><b>${money(c.pagado && c.resta > 0 ? c.resta : c.total)}</b></div></div>
-    <div class="fx-foot">${pend ? `<button type="button" class="fx-send" id="send">Enviar a cocina (${pend})</button>` : ''}<button type="button" class="fx-disc" id="desc" ${can('desc') ? '' : 'disabled'}>% Aplicar descuento${o.desc ? ' ✓' : ''}</button>${can('cobrar') ? `<button type="button" class="fx-close" id="cobrar" ${o.items.length ? '' : 'disabled'}>Cerrar mesa ${esc(P ? P.mesa : '')}</button>` : ''}</div>`;
-  const fxHtml = !PANEL ? '' : `<div class="fx has-sel"><section class="fx-map">${P.mapInner}</section><aside class="fx-side">${P.gotoHtml}${fxHead}${o.id ? fxSaleHtml() : fxFormHtml()}</aside></div>`;
-  el.innerHTML = PANEL ? fxHtml : `<div class="order ${mobTab === 'ticket' ? 'show-ticket' : ''}">
+    <div class="fx-tot">${c.desc || o.envio || o.propina || c.pagado ? `<div class="fx-sub">${c.desc ? `<div><span>Descuento ${o.desc.tipo === '%' ? o.desc.v + '%' : ''}</span><span>−${money(c.desc)}</span></div>` : ''}${o.envio ? `<div><span>Envío ${esc(o.zona || '')}</span><span>${money(o.envio)}</span></div>` : ''}${o.propina ? `<div><span>Propina</span><span>${money(o.propina)}</span></div>` : ''}${c.pagado ? `<div><span>Pagado</span><span>${money(c.pagado)}</span></div>` : ''}</div>` : ''}<div class="fx-big"><span>${c.pagado && c.resta > 0 ? 'Falta:' : 'Total:'}</span><b>${money(c.pagado && c.resta > 0 ? c.resta : c.total)}</b></div></div>
+    <div class="fx-foot">${pend ? `<button type="button" class="fx-send" id="send">Confirmar pedido (${pend})</button>` : ''}<button type="button" class="fx-disc" id="desc" ${can('desc') ? '' : 'disabled'}>% Aplicar descuento${o.desc ? ' ✓' : ''}</button>${can('cobrar') ? `<button type="button" class="fx-close" id="cobrar" ${o.items.length ? '' : 'disabled'}>${BOARD ? 'Cobrar ' + money(c.resta) : 'Cerrar mesa ' + esc(P ? P.mesa : '')}</button>` : ''}</div>`;
+  const fxHtml = !FX ? '' : `<div class="fx has-sel"><section class="fx-map">${PANEL ? P.mapInner : boardHtml(o.id)}</section><aside class="fx-side">${PANEL ? P.gotoHtml : gotoPedidoHtml()}${fxHead}${o.id ? fxSaleHtml() : fxFormHtml()}</aside></div>`;
+  el.innerHTML = FX ? fxHtml : `<div class="order ${mobTab === 'ticket' ? 'show-ticket' : ''}">
     <section class="carta" data-keep="carta">${`
       <div class="bar tight"><button class="btn ghost sm" id="back">← Volver</button><h2>${esc(orderLabel(o))}</h2></div>
       ${closed ? empty('Pedido ' + o.estado, o.estado === 'cerrada' ? 'Cobrado ' + fecha(o.cerrado) + ' ' + hhmm(o.cerrado) + (o.cobro ? ' por ' + o.cobro : '') : o.motivo || '') : `
@@ -591,7 +634,7 @@ function orderUI(el, o, P) {
         <div class="row big"><span>${c.pagado && c.resta > 0 ? 'Falta' : 'Total'}</span><span>${money(c.pagado && c.resta > 0 ? c.resta : c.total)}</span></div></div>
       ${closed ? `<div class="acts"><button class="btn" id="print">Reimprimir ticket</button>${can('anular') && o.estado === 'cerrada' ? '<button class="btn ghost" id="reopen">Reabrir</button>' : ''}</div>` : `
       <div class="acts">
-        <button class="btn pri wide" id="send" ${pend ? '' : 'disabled'}>Enviar a cocina${pend ? ` (${pend})` : ''}</button>
+        <button class="btn pri wide" id="send" ${pend ? '' : 'disabled'}>Confirmar pedido${pend ? ` (${pend})` : ''}</button>
         ${can('cobrar') ? `<button class="btn ok wide" id="cobrar" ${o.items.length ? '' : 'disabled'}>Cobrar ${money(c.resta)}</button>` : ''}
         <div class="acts2">
           <button class="btn" id="cuenta" ${o.id ? '' : 'disabled'}>Precuenta</button>
@@ -616,6 +659,7 @@ function orderUI(el, o, P) {
       const r = cur.resId && DB.get('reservas', cur.resId);
       if (r && r.estado === 'sentada') DB.put('reservas', { ...r, estado: 'confirmada' });
     }
+    if (o.tipo !== 'mesa') dropIfEmpty(o.id);
     go(o.tipo === 'mesa' ? 'salon' : 'pedidos');
   };
   if ($('#back')) $('#back').onclick = PANEL ? () => go('salon') : backPage;
@@ -657,7 +701,7 @@ function orderUI(el, o, P) {
   let list = [], hi = -1;
   const rowHtml = (p, i, srch) => { const pr = promoFor(p), out = sinStock(p), n = pendQ.get(p.id) || 0; return `<button type="button" class="prod ${out ? 'out' : ''} ${i === hi ? 'hi' : ''} ${n ? 'in' : ''}" data-p="${p.id}" role="option" style="--cc:${ccol.get(p.cat) || 'var(--acc)'}">${n ? `<i class="qn">${n}</i>` : ''}<span class="pi"><span class="pn"><b>${esc(p.name)}</b>${srch && cname.get(p.cat) ? `<small>${esc(cname.get(p.cat))}</small>` : ''}</span><span class="pp">${out ? '<em>sin stock</em>' : ''}${pr ? `<i class="promo">−${pr.pct}%</i>` : ''}${money(p.price)}</span></span>${p.img ? `<img src="${esc(p.img)}" alt="" loading="lazy">` : ''}</button>`; };
   const drawProds = () => {
-    if (PANEL) { // panel: la grilla de la carta solo se arma por categoría; lo que se escribe aparece en una lista debajo del buscador (Enter suma el primero)
+    if (FX) { // panel: la grilla de la carta solo se arma por categoría; lo que se escribe aparece en una lista debajo del buscador (Enter suma el primero)
       if (grid) {
         grid.className = 'plist';
         grid.innerHTML = (catSel === 'fav' ? fav : prods.filter(p => p.cat === catSel)).map(p => rowHtml(p, null, false)).join('') || '<p class="muted pnone">Sin productos en esta categoría</p>';
@@ -679,8 +723,8 @@ function orderUI(el, o, P) {
     grid.innerHTML = list.map((p, i) => rowHtml(p, i, srch)).join('') || `<p class="muted pnone">${srch ? `No hay «${esc(t)}» en la carta` : 'Sin productos en esta categoría'}</p>`;
     $$('.prod', grid).forEach(b => b.onclick = () => pick(DB.get('prods', b.dataset.p)));
   };
-  const paintHi = () => $$(PANEL ? '.qr' : '.prod', PANEL ? res : grid).forEach((b, i) => { b.classList.toggle('hi', i === hi); i === hi && b.scrollIntoView({ block: 'nearest' }); });
-  const pick = p => { if (!p) return; ordQ = ''; q.value = ''; hi = -1; if (PANEL) drawProds(); addProduct(p); };
+  const paintHi = () => $$(FX ? '.qr' : '.prod', FX ? res : grid).forEach((b, i) => { b.classList.toggle('hi', i === hi); i === hi && b.scrollIntoView({ block: 'nearest' }); });
+  const pick = p => { if (!p) return; ordQ = ''; q.value = ''; hi = -1; if (FX) drawProds(); addProduct(p); };
   q.value = ordQ; if (ordQ) hi = 0;
   q.oninput = () => { ordQ = q.value; hi = sk(q.value) ? 0 : -1; drawProds(); };
   q.onkeydown = e => {
@@ -694,7 +738,7 @@ function orderUI(el, o, P) {
   drawProds();
   if (!document.querySelector('.modal-bg') && (hadFocus || matchMedia('(pointer:fine)').matches)) { q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch { } }
 
-  const closePanel = () => { ordOpen = null; if (mobAuto) { if (PANEL) cartaOpen = true; else mobTab = 'carta'; mobAuto = false; } };
+  const closePanel = () => { ordOpen = null; if (mobAuto) { if (FX) cartaOpen = true; else mobTab = 'carta'; mobAuto = false; } };
   const addProduct = p => {
     const groups = (p.mods || []).map(id => DB.get('mods', id)).filter(Boolean);
     const stationOf = () => p.station || settings().estaciones[0];
@@ -706,8 +750,8 @@ function orderUI(el, o, P) {
       const pr = price ?? p.price;
       const promo = price == null ? promoFor(p) : null;
       if (promo) mods = mods.concat({ g: 'promo', n: promo.nombre + ' −' + promo.pct + '%', p: -Math.round((pr + sum(mods, m => m.p)) * promo.pct / 100), pct: promo.pct });
-      let it = PANEL ? null : cur.items.find(i => !i.sent && i.pid === p.id && i.p === pr && JSON.stringify(i.mods) === JSON.stringify(mods) && (i.nota || '') === (nota || ''));
-      if (it) it.q += qty; else for (let k = 0; k < (PANEL ? qty : 1); k++) cur.items.push(it = { id: uid(), pid: p.id, n: p.name, p: pr, q: PANEL ? 1 : qty, mods: PANEL ? mods.map(m => ({ ...m })) : mods, nota: nota || '', station: stationOf(), by: ME.name, t: Date.now() });
+      let it = FX ? null : cur.items.find(i => !i.sent && i.pid === p.id && i.p === pr && JSON.stringify(i.mods) === JSON.stringify(mods) && (i.nota || '') === (nota || ''));
+      if (it) it.q += qty; else for (let k = 0; k < (FX ? qty : 1); k++) cur.items.push(it = { id: uid(), pid: p.id, n: p.name, p: pr, q: FX ? 1 : qty, mods: FX ? mods.map(m => ({ ...m })) : mods, nota: nota || '', station: stationOf(), by: ME.name, t: Date.now() });
       ordFlash = it.id;
       DB.put('orders', cur);
       toast('+ ' + p.name + (promo ? ' · ' + promo.nombre : ''));
@@ -715,7 +759,7 @@ function orderUI(el, o, P) {
     if (p.libre) return ask(p.name, [{ name: 'n', label: 'Descripción', value: '' }, { name: 'p', label: 'Precio', type: 'number', inputmode: 'numeric' }], v => { if (!+v.p) return false; push([], v.n, 1, +v.p); }, 'Agregar');
     // como en Fudo: se suma al toque. Si tiene algo obligatorio (ej: "elegí 2 cervezas") las opciones se abren ahí abajo, en el mismo ticket;
     // los extras opcionales se agregan después, tocando el renglón.
-    if (PANEL || !groups.some(g => gNeed(g) > 0)) return push([], '');
+    if (FX || !groups.some(g => gNeed(g) > 0)) return push([], '');
     const cur = curO(), promo = promoFor(p);
     const it = { id: uid(), pid: p.id, n: p.name, p: p.price, q: 1, mods: promo ? [{ g: 'promo', n: promo.nombre + ' −' + promo.pct + '%', p: -Math.round(p.price * promo.pct / 100), pct: promo.pct }] : [], nota: '', station: stationOf(), by: ME.name };
     cur.items.push(it);
@@ -761,7 +805,7 @@ function orderUI(el, o, P) {
     const pm = it.mods.find(m => m.g === 'promo' && m.pct); // el descuento de la promo sigue al precio con las opciones
     if (pm) pm.p = -Math.round((it.p + sum(it.mods.filter(m => m.g !== 'promo'), m => m.p)) * pm.pct / 100);
     const gs = itGroups(it);
-    if (PANEL) { /* el bloque amarillo ya muestra los desplegables */ }
+    if (FX) { /* el bloque amarillo ya muestra los desplegables */ }
     else if (itFalta(it).length) ordOpen = it.id;
     else if (ordOpen === it.id && gs.length && gs.every(g => gNeed(g) > 0 && (gRadio(g) || gCount(it, g) >= gMax(g)))) closePanel(); // todo elegido y completo: se cierra solo
     DB.put('orders', cur);
@@ -820,10 +864,11 @@ function orderUI(el, o, P) {
   popMenu($('#mas'), $('#masp')); popMenu($('#fxcfg'), $('#fxcfgp'));
   if ($('#send')) $('#send').onclick = () => {
     const cur = curO(), bad = ordFalta(cur);
-    if (bad) { if (PANEL) ordFlash = bad.id; else ordOpen = bad.id; render(); return toast(`Falta elegir las opciones de ${bad.n}`, 1); }
+    if (bad) { if (FX) ordFlash = bad.id; else ordOpen = bad.id; render(); return toast(`Falta elegir las opciones de ${bad.n}`, 1); }
     sendKitchen(cur);
-    // mesa: una vez enviada la comanda se vuelve sola al salón (un toque menos); mostrador y delivery se quedan para cobrar
-    if (cur.tipo === 'mesa') { if (PANEL) { cartaOpen = false; ordOpen = null; } else go('salon'); toast('Enviada a cocina · ' + orderLabel(cur)); }
+    // "Confirmar pedido" (como en Fudo): sale la comanda. Mesa: se vuelve sola al salón; mostrador y delivery se quedan para cobrar
+    if (cur.tipo === 'mesa') { if (PANEL) { cartaOpen = false; ordOpen = null; } else go('salon'); }
+    toast('Pedido confirmado · ' + orderLabel(cur));
   };
   if ($('#cuenta')) $('#cuenta').onclick = () => { const cur = curO(); save({ cuenta: true }); queuePrint(ticketHTML(cur, 'PRECUENTA'), 'ticket'); PANEL && toast('Precuenta enviada a imprimir'); };
   if ($('#desc')) $('#desc').onclick = () => {
@@ -843,7 +888,7 @@ function orderUI(el, o, P) {
     { name: 'propina', label: 'Propina $', type: 'number', inputmode: 'numeric', value: o.propina || '' }],
     v => save({ desc: +v.v ? { tipo: v.tipo, v: +v.v, motivo: v.motivo, por: ME.name } : null, propina: +v.propina || 0 }));
   if ($('#nota')) $('#nota').onclick = () => ask('Nota del pedido', [{ name: 'nota', label: 'Nota para cocina', value: o.nota || '' }], v => save({ nota: v.nota }));
-  $('#cli') && ($('#cli').onclick = () => {
+  $$('#cli,[data-cli]', el).forEach(b => b.onclick = () => {
     const s2 = settings();
     ask('Datos del cliente', clienteFields(o.cliente || {}).concat(s2.envios.length ? [{ name: 'envio', label: 'Envío', type: 'select', value: s2.envios.findIndex(e => e.zona === o.zona), options: [['-1', 'Sin envío / retira']].concat(s2.envios.map((e, i) => [i, `${e.zona} · ${money(e.precio)}`])) }] : []), v => {
       const env = v.envio != null && +v.envio >= 0 ? s2.envios[+v.envio] : null;
@@ -880,8 +925,8 @@ function orderUI(el, o, P) {
     }, 'Anular');
   });
   $('#cobrar') && ($('#cobrar').onclick = () => cobrar(o.id));
-  if (PANEL) {
-    P.bindMap();
+  if (FX) {
+    if (PANEL) P.bindMap(); else { boardBind(el, o.id); gotoPedidoBind(el, o.id); }
     $('#plus').onclick = () => openAdd();
     $$('[data-fp]', el).forEach(b => b.onclick = () => pick(DB.get('prods', b.dataset.fp)));
     $('#paxe') && ($('#paxe').onclick = askPax);
@@ -1020,7 +1065,7 @@ function cobrar(id, entregar) {
       else DB.put('orders', fin);
       if (local.get('autoTicket') !== false) queuePrint(ticketHTML(DB.get('orders', id)), 'ticket');
       toast('Cobrado' + (pagos.find(p => p.vuelto) ? ' · vuelto ' + money(pagos.find(p => p.vuelto).vuelto) : ''));
-      if (cur.tipo === 'mesa') go('salon');
+      if (cur.tipo === 'mesa') go('salon'); else if (route.v === 'orden' && route.id === id) go('pedidos'); // mostrador / delivery: de vuelta al tablero
     };
     draw();
   });
