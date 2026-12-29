@@ -38,41 +38,54 @@ VIEWFN.caja = el => {
     <div class="kpi"><small>Efectivo en caja</small><b>${s.arqueoCiego && !can('anular') ? '•••' : money(r.efectivo)}</b></div><a class="kpi" href="#salon" title="Ver las cuentas abiertas"><small>Cuentas abiertas</small><b>${abiertas.length}</b><span class="muted">${money(sum(abiertas, o => orderCalc(o).resta))}</span></a></div>
     <div class="two"><div class="card"><h3>Por medio de pago</h3>${bars(Object.entries(r.por).sort((a, b) => b[1] - a[1]), r.total)}${r.propinas ? `<p class="muted">Propinas cobradas: ${money(r.propinas)}</p>` : ''}</div>
     <div class="card"><h3>Movimientos de efectivo</h3><table class="tbl plain"><tr><td>Inicial</td><td></td><td class="r">${money(c.inicial)}</td></tr>${r.mv.map(m => `<tr><td>${hhmm(m.t)} ${esc(m.concepto)}</td><td class="muted">${esc(m.por)}</td><td class="r ${m.tipo === 'egreso' ? 'bad' : 'ok'}">${m.tipo === 'egreso' ? '−' : '+'}${money(m.monto)}</td></tr>`).join('')}</table></div></div></div>`;
-  const mov = tipo => ask(tipo === 'ingreso' ? 'Ingreso de efectivo' : 'Retiro o gasto en efectivo', [
+  $('#ing').onclick = () => movCaja('ingreso');
+  $('#egr').onclick = () => movCaja('egreso');
+  $('#cerrar').onclick = () => cerrarCajaDlg();
+};
+
+// movimiento de efectivo en la caja abierta (ingreso, retiro o gasto). Sin tipo, se elige en el formulario (Movimientos de caja).
+function movCaja(tipo0) {
+  const c = openCash(); if (!c) return toast('Abrí la caja para registrar movimientos', 1);
+  const s = settings();
+  const gastoF = { name: 'gasto', label: tipo0 ? '¿Registrar como gasto?' : 'Si es un gasto, categoría', type: 'select', options: [['', tipo0 ? 'No (retiro)' : 'No (es un ingreso o un retiro)']].concat(s.catGastos.map(g => [g, 'Sí · ' + g])) };
+  ask(!tipo0 ? 'Nuevo movimiento de caja' : tipo0 === 'ingreso' ? 'Ingreso de efectivo' : 'Retiro o gasto en efectivo', [
+    ...(tipo0 ? [] : [{ name: 'tipo', label: 'Tipo', type: 'select', options: [['ingreso', 'Ingreso de efectivo'], ['egreso', 'Retiro o gasto en efectivo']], value: 'ingreso' }]),
     { name: 'monto', label: 'Monto', type: 'number', inputmode: 'numeric' },
-    { name: 'concepto', label: 'Concepto', ph: tipo === 'egreso' ? 'Ej: verdulería, retiro del dueño' : 'Ej: cambio' },
-    ...(tipo === 'egreso' ? [{ name: 'gasto', label: '¿Registrar como gasto?', type: 'select', options: [['', 'No (retiro)']].concat(s.catGastos.map(g => [g, 'Sí · ' + g])) }] : [])
+    { name: 'concepto', label: tipo0 ? 'Concepto' : 'Comentario', ph: tipo0 === 'ingreso' ? 'Ej: cambio' : 'Ej: verdulería, retiro del dueño' },
+    ...(tipo0 === 'ingreso' ? [] : [gastoF])
   ], v => {
+    const tipo = tipo0 || v.tipo;
     if (!+v.monto) return false;
     DB.put('moves', { cajaId: c.id, tipo, monto: +v.monto, concepto: v.concepto || '', t: Date.now(), por: ME.name });
-    if (v.gasto) DB.put('gastos', { t: Date.now(), cat: v.gasto, monto: +v.monto, medio: 'Efectivo', desc: v.concepto || '', deCaja: true, por: ME.name });
+    if (tipo === 'egreso' && v.gasto) DB.put('gastos', { t: Date.now(), creado: Date.now(), cat: v.gasto, monto: +v.monto, medio: 'Efectivo', pagos: [{ medio: 'Efectivo', monto: +v.monto, caja: true }], desc: v.concepto || '', deCaja: true, cajaId: c.id, por: ME.name });
   });
-  $('#ing').onclick = () => mov('ingreso');
-  $('#egr').onclick = () => mov('egreso');
-  $('#cerrar').onclick = () => {
-    if (abiertas.length) toast(`Ojo: hay ${abiertas.length} cuentas abiertas`, 1);
-    const ciego = s.arqueoCiego && !can('anular');
-    ask('Cerrar caja', [
-      { name: 'contado', label: s.arqueoCiego ? 'Efectivo contado' : `Efectivo contado (esperado ${money(r.efectivo)})`, type: 'number', inputmode: 'numeric' },
-      ...(ciego ? [] : [{ type: 'html', html: '<p class="cdif" id="cdif"></p>' }]),
-      { name: 'dejado', label: 'Efectivo que queda como cambio', type: 'number', inputmode: 'numeric', value: c.inicial || 0 },
-      { name: 'nota', label: 'Nota', value: '' }
-    ], v => {
-      const contado = +v.contado || 0;
-      const fin = { ...c, cerrada: Date.now(), cerro: ME.name, contado, dejado: +v.dejado || 0, nota: v.nota, dif: contado - r.efectivo, resumen: { total: r.total, por: r.por, ventas: r.cerradas, ing: r.ing, egr: r.egr, esperado: r.efectivo, propinas: r.propinas } };
-      DB.put('cash', fin);
-      queuePrint(cierreHTML(fin), 'cierre');
-      toast(`Caja cerrada · diferencia ${money(fin.dif)}`, fin.dif < 0);
-    }, 'Cerrar caja');
-    const m = [...document.querySelectorAll('.modal')].pop(), ct = m && $('[name=contado]', m), dd = m && $('#cdif', m);
-    if (ct && dd) ct.addEventListener('input', () => {
-      if (ct.value === '') { dd.textContent = ''; dd.className = 'cdif'; return; }
-      const d = (+ct.value || 0) - r.efectivo;
-      dd.className = 'cdif ' + (d === 0 ? 'ok' : d < 0 ? 'bad' : 'warn');
-      dd.textContent = d === 0 ? '✓ Coincide con lo esperado' : (d < 0 ? 'Faltan ' : 'Sobran ') + money(Math.abs(d));
-    });
-  };
-};
+}
+function cerrarCajaDlg() {
+  const c = openCash(); if (!c) return;
+  const s = settings(), r = cashSummary(c);
+  const abiertas = DB.list('orders').filter(o => o.estado === 'abierta' && o.items.length);
+  if (abiertas.length) toast(`Ojo: hay ${abiertas.length} cuentas abiertas`, 1);
+  const ciego = s.arqueoCiego && !can('anular');
+  ask('Cerrar caja', [
+    { name: 'contado', label: s.arqueoCiego ? 'Efectivo contado' : `Efectivo contado (esperado ${money(r.efectivo)})`, type: 'number', inputmode: 'numeric' },
+    ...(ciego ? [] : [{ type: 'html', html: '<p class="cdif" id="cdif"></p>' }]),
+    { name: 'dejado', label: 'Efectivo que queda como cambio', type: 'number', inputmode: 'numeric', value: c.inicial || 0 },
+    { name: 'nota', label: 'Nota', value: '' }
+  ], v => {
+    const contado = +v.contado || 0;
+    const fin = { ...c, cerrada: Date.now(), cerro: ME.name, contado, dejado: +v.dejado || 0, nota: v.nota, dif: contado - r.efectivo, resumen: { total: r.total, por: r.por, ventas: r.cerradas, ing: r.ing, egr: r.egr, esperado: r.efectivo, propinas: r.propinas } };
+    DB.put('cash', fin);
+    queuePrint(cierreHTML(fin), 'cierre');
+    toast(`Caja cerrada · diferencia ${money(fin.dif)}`, fin.dif < 0);
+  }, 'Cerrar caja');
+  const m = [...document.querySelectorAll('.modal')].pop(), ct = m && $('[name=contado]', m), dd = m && $('#cdif', m);
+  if (ct && dd) ct.addEventListener('input', () => {
+    if (ct.value === '') { dd.textContent = ''; dd.className = 'cdif'; return; }
+    const d = (+ct.value || 0) - r.efectivo;
+    dd.className = 'cdif ' + (d === 0 ? 'ok' : d < 0 ? 'bad' : 'warn');
+    dd.textContent = d === 0 ? '✓ Coincide con lo esperado' : (d < 0 ? 'Faltan ' : 'Sobran ') + money(Math.abs(d));
+  });
+}
 function cierreHTML(c) {
   const r = c.resumen;
   return `<h1>CIERRE DE CAJA</h1><div class="c">${esc(settings().local)}<br>${fecha(c.abierta)} ${hhmm(c.abierta)} → ${hhmm(c.cerrada)}</div><hr>
@@ -86,64 +99,205 @@ function verCierre(c) {
   modal(`<h3>Cierre ${fecha(c.abierta)}</h3><div class="ticket-preview">${cierreHTML(c)}</div><div class="btns"><button class="btn ghost" data-close>Cerrar</button><button class="btn" id="rp">Imprimir</button></div>`, (m) => { $('#rp', m).onclick = () => queuePrint(cierreHTML(c), 'cierre'); });
 }
 
-/* ───────── ventas ───────── */
-let ventasD1 = null, ventasD2 = null, ventasFil = { q: '', o: '', m: '', z: '', e: '' };
-const VPER = { hoy: 'Hoy', ayer: 'Ayer', sem: '7 días', mes: 'Este mes' };
+/* ───────── ventas · como Fudo: Historial / Movimientos de caja / Arqueos de caja / Descuentos ───────── */
+let ventasD1 = null, ventasD2 = null, vTab = 'hist', vSel = null, vMore = false;
+let ventasFil = { q: '', t: '', m: '', z: '', e: '', mesa: '', turno: '' }, vMovFil = { tipo: '', turno: '' }, vArqFil = { e: '' };
+const VPER = { hoy: 'Hoy', ayer: 'Ayer', sem: '7 días', mes: 'Este mes', mant: 'Mes anterior' };
 function ventasPer(k) {
   const hoy = dayKey(Date.now());
   if (k === 'ayer') { const y = dayKey(Date.now() - 86400000); return [y, y]; }
   if (k === 'sem') return [dayKey(Date.now() - 6 * 86400000), hoy];
   if (k === 'mes') return [hoy.slice(0, 8) + '01', hoy];
+  if (k === 'mant') { const d = new Date(); return [dayKey(new Date(d.getFullYear(), d.getMonth() - 1, 1)), dayKey(new Date(d.getFullYear(), d.getMonth(), 0))]; }
   return [hoy, hoy];
 }
 const ventasEstado = o => o.estado === 'anulada' ? ['Anulada', 'bad'] : o.estado === 'cerrada' ? ['Cerrada', 'ok'] : o.tipo === 'mesa' ? ['En curso', 'warn'] : o.etapa === 'camino' ? ['En camino', 'warn'] : o.etapa === 'listo' ? ['A entregar', 'warn'] : ['En curso', 'warn'];
+const VTIPOS = [['salon', 'Mesa'], ['delivery', 'Delivery'], ['mostrador', 'Mostrador'], ['express', 'Mostrador express']];
+const vTipoLbl = o => (VTIPOS.find(x => x[0] === orderTab(o)) || [])[1] || '';
+const vRep = o => o.repartidor || o.mozo || o.por || '';
+// período (chips + rango de fechas) que comparten Ventas y Gastos
+const perHtml = (d1, d2) => {
+  const pk = Object.keys(VPER).find(k => ventasPer(k)[0] === d1 && ventasPer(k)[1] === d2);
+  return `<div class="vper"><div class="seg chips">${Object.entries(VPER).map(([k, l]) => `<button type="button" class="${k === pk ? 'on' : ''}" data-p="${k}">${l}</button>`).join('')}</div>
+    <span class="vrng"><input type="date" id="d1" value="${d1}" aria-label="Desde"> <i>→</i> <input type="date" id="d2" value="${d2}" aria-label="Hasta"></span></div>`;
+};
+const perBind = (root, set) => {
+  $$('[data-p]', root).forEach(b => b.onclick = () => { const [a, c] = ventasPer(b.dataset.p); set(a, c); });
+  const rango = () => { let a = $('#d1', root).value, b = $('#d2', root).value; if (!a || !b) return; if (a > b) [a, b] = [b, a]; set(a, b); };
+  $('#d1', root).onchange = rango; $('#d2', root).onchange = rango;
+};
+const fsel = (id, ph, vals, cur) => `<select id="${id}" class="${cur ? 'on' : ''}" aria-label="${esc(ph)}"><option value="">${esc(ph)}</option>${vals.map(v => { const val = Array.isArray(v) ? v[0] : v, lab = Array.isArray(v) ? v[1] : v; return `<option value="${esc(val)}" ${val === cur ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
+// turnos = las cajas (arqueos) que se solapan con el período
+const turnosEn = (d1, d2) => { const a = dayStart(d1), b = dayStart(d2) + 86400000; return DB.list('cash').filter(c => c.abierta < b && (c.cerrada || Date.now()) >= a).sort((x, y) => y.abierta - x.abierta); };
+const turnoLbl = c => `${fecha(c.abierta)} ${hhmm(c.abierta)}${c.cerrada ? '–' + hhmm(c.cerrada) : ' · abierta'} · ${c.por || ''}`;
+const dpRow = (k, v) => `<div class="dp-row"><span>${esc(k)}</span><b>${v == null || v === '' ? '—' : v}</b></div>`;
+const IC = { print: 'M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z', open: 'M14 4h6v6M10 14L20 4M20 14v6H4V4h6', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4' };
+
 VIEWFN.ventas = el => {
   if (!ventasD1) [ventasD1, ventasD2] = ventasPer('hoy');
+  el.classList.add('mdcol');
+  el.innerHTML = `${tabs([['hist', 'Historial'], ['mov', 'Movimientos de caja'], ['arq', 'Arqueos de caja'], ['desc', 'Descuentos']], vTab).replace('class="seg"', 'class="seg subbar"')}<div class="md" id="md"></div>`;
+  $$('[data-tab]', el).forEach(b => b.onclick = () => { vTab = b.dataset.tab; vSel = null; render(); });
+  ({ hist: vHist, mov: vMov, arq: vArq, desc: vDesc }[vTab] || vHist)($('#md', el));
+};
+// lado derecho: el detalle de lo que se eligió (en el celu reemplaza a la lista)
+function mdSide(M, html, bind) {
+  const side = $('.md-r', M); if (!side) return;
+  M.classList.toggle('has-sel', !!html);
+  side.innerHTML = html || '<div class="md-none"><span>‹</span> Elegí un registro para ver su detalle</div>';
+  const b = $('#mdback', side); if (b) b.onclick = () => { vSel = null; $$('.sel', M).forEach(x => x.classList.remove('sel')); mdSide(M, ''); };
+  if (html && bind) bind(side);
+}
+const mdHead = (t, id, btns = '') => `<div class="dp-h"><button type="button" class="dp-back" id="mdback" aria-label="Volver a la lista">‹</button><b>${esc(t)}</b>${id ? `<span class="dp-id">${esc(id)}</span>` : ''}<span class="dp-btns">${btns}</span></div>`;
+const dpIb = (id, t, path) => `<button type="button" class="dp-ib" id="${id}" title="${esc(t)}" aria-label="${esc(t)}">${icon(path, 17)}</button>`;
+
+/* ── Historial ── */
+function vHist(M) {
   const all = between('orders', 'creado', ventasD1, ventasD2, () => route.v === 'ventas' && render());
-  if (!all) { el.innerHTML = '<div class="page"><p class="muted">Cargando…</p></div>'; return; }
+  if (!all) { M.innerHTML = '<div class="md-l"><p class="muted">Cargando…</p></div>'; return; }
   const base = all.filter(o => o.estado !== 'abierta' || o.items.length).sort((a, b) => b.creado - a.creado);
-  const origen = o => o.tipo === 'mesa' ? 'Salón' : o.canal;
-  const moz = o => o.mozo || o.por || '';
-  const uniq = f => [...new Set(base.map(f).flat().filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
-  const sel = (id, ph, vals, cur) => `<select id="${id}" class="${cur ? 'on' : ''}"><option value="">${ph}</option>${vals.map(v => { const val = Array.isArray(v) ? v[0] : v, lab = Array.isArray(v) ? v[1] : v; return `<option value="${esc(val)}" ${val === cur ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
-  const multi = ventasD1 !== ventasD2;
-  const pk = Object.keys(VPER).find(k => ventasPer(k)[0] === ventasD1 && ventasPer(k)[1] === ventasD2);
-  const F = ventasFil;
+  const F = ventasFil, multi = ventasD1 !== ventasD2, caja = openCash();
+  const uniq = f => [...new Set(base.map(f).flat().filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true }));
   const filtrar = () => {
     const q = norm(F.q).trim();
-    return base.filter(o => (!F.o || origen(o) === F.o) && (!F.m || (o.pagos || []).some(p => p.medio === F.m)) && (!F.z || moz(o) === F.z) && (!F.e || o.estado === F.e)
-      && (!q || norm([o.num, origen(o), o.mesa ? 'mesa ' + o.mesa : '', o.cliente?.nombre, o.cliente?.tel, o.ref, o.items.map(i => i.n).join(' ')].join(' ')).includes(q)));
+    return base.filter(o => (!F.e || o.estado === F.e) && (!F.t || orderTab(o) === F.t) && (!F.z || vRep(o) === F.z) && (!F.m || (o.pagos || []).some(p => p.medio === F.m)) && (!F.mesa || (o.tipo === 'mesa' && o.mesa === F.mesa)) && (!F.turno || o.cajaId === F.turno)
+      && (!q || norm([o.num, vTipoLbl(o), o.mesa ? 'mesa ' + o.mesa : '', o.cliente?.nombre, o.cliente?.tel, o.ref, o.items.map(i => i.n).join(' ')].join(' ')).includes(q)));
   };
-  el.innerHTML = `<div class="page"><div class="bar"><div><h2>Ventas</h2><p class="muted">${ventasD1 === ventasD2 ? fecha(dayStart(ventasD1)) : fecha(dayStart(ventasD1)) + ' al ' + fecha(dayStart(ventasD2))}</p></div><div class="quick"><button class="btn" id="csv">Exportar</button></div></div>
-    <div class="vper"><div class="seg chips">${Object.entries(VPER).map(([k, l]) => `<button type="button" class="${k === pk ? 'on' : ''}" data-p="${k}">${l}</button>`).join('')}</div>
-      <span class="vrng"><input type="date" id="d1" value="${ventasD1}" aria-label="Desde"> <i>→</i> <input type="date" id="d2" value="${ventasD2}" aria-label="Hasta"></span></div>
-    <div class="vfil"><div class="vq">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 18)}<input id="vq" type="search" placeholder="Buscar cliente, mesa, producto o N°" autocomplete="off" value="${esc(F.q)}" aria-label="Buscar"></div>
-      ${sel('fo', 'Origen', uniq(origen), F.o)}${sel('fm', 'Medio de pago', uniq(o => (o.pagos || []).map(p => p.medio)), F.m)}${sel('fz', 'Mozo', uniq(moz), F.z)}${sel('fe', 'Estado', [['cerrada', 'Cerradas'], ['abierta', 'En curso'], ['anulada', 'Anuladas']], F.e)}
+  M.innerHTML = `<section class="md-l"><div class="md-top"><h2>Historial</h2><div class="quick">${caja ? '<button class="btn" id="vcerrar">Cerrar caja</button>' : '<button class="btn" id="vabrir">Abrir caja</button>'}<button class="btn" id="csv">Exportar</button></div></div>
+    ${perHtml(ventasD1, ventasD2)}
+    <div class="vfil">${fsel('ft', 'Turno', turnosEn(ventasD1, ventasD2).map(c => [c.id, turnoLbl(c)]), F.turno)}${fsel('fe', 'Estado de venta', [['cerrada', 'Cerradas'], ['abierta', 'En curso'], ['anulada', 'Anuladas']], F.e)}${fsel('fo', 'Tipo de venta', VTIPOS, F.t)}${fsel('fz', 'Cam / Rep', uniq(vRep), F.z)}${fsel('fm', 'Medio de pago', uniq(o => (o.pagos || []).map(p => p.medio)), F.m)}${fsel('fx', 'Mesa', uniq(o => o.tipo === 'mesa' ? o.mesa : ''), F.mesa)}
+      <div class="vq">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 18)}<input id="vq" type="search" placeholder="Buscar cliente, producto o N°" autocomplete="off" value="${esc(F.q)}" aria-label="Buscar"></div>
       <button class="btn ghost sm" id="vclr" type="button" hidden>Limpiar filtros</button></div>
-    <div id="vres"></div></div>`;
+    <div id="vres"></div></section><aside class="md-r"></aside>`;
+  let fl = [];
   const draw = () => {
-    const fl = filtrar(), ok = fl.filter(o => o.estado === 'cerrada'), tot = sum(ok, o => orderCalc(o).total);
+    fl = filtrar();
+    const ok = fl.filter(o => o.estado === 'cerrada'), tot = sum(ok, o => orderCalc(o).total);
     const conPax = ok.filter(o => o.pax > 0), px = sum(conPax, o => o.pax);
     const hay = Object.values(F).some(Boolean);
-    $('#vclr', el).hidden = !hay;
-    $$('.vfil select', el).forEach(x => x.classList.toggle('on', !!x.value));
-    $('#vres', el).innerHTML = `<div class="kpis"><div class="kpi"><small>Total vendido</small><b>${money(tot)}</b></div><div class="kpi"><small>Ventas</small><b>${ok.length}</b></div><div class="kpi"><small>Ticket promedio</small><b>${money(ok.length ? tot / ok.length : 0)}</b></div>
-      ${px ? `<div class="kpi"><small>Por persona</small><b>${money(sum(conPax, o => orderCalc(o).total) / px)}</b><span class="muted">${px} personas</span></div>` : ''}<div class="kpi"><small>Anuladas</small><b>${fl.filter(o => o.estado === 'anulada').length}</b></div></div>
-      <div class="tbl-wrap"><table class="tbl click"><tr><th>#</th><th>Inicio</th><th class="hm">Cierre</th><th>Estado</th><th>Origen</th><th class="hm">Mozo</th><th>Cliente</th><th class="hm">Detalle</th><th>Pago</th><th class="r">Total</th></tr>
-      ${fl.map(o => { const [et, cl] = ventasEstado(o), tp = x => (multi ? fecha(x).slice(0, 5) + ' ' : '') + hhmm(x); return `<tr data-o="${o.id}" class="${o.estado === 'anulada' ? 'anul' : ''}"><td>${o.num}</td><td>${tp(o.creado)}</td><td class="hm">${o.cerrado ? tp(o.cerrado) : '—'}</td><td><span class="pill ${cl}">${et}</span></td><td>${esc(o.tipo === 'mesa' ? 'Mesa ' + o.mesa : o.canal)}</td><td class="hm">${esc(moz(o))}</td><td>${esc(o.cliente?.nombre || '')}</td><td class="hm det">${esc(o.items.map(i => i.q + ' ' + i.n).join(', '))}${o.estado === 'anulada' && o.motivo ? ' — ' + esc(o.motivo) : ''}</td><td>${esc((o.pagos || []).map(p => p.medio).join(' + '))}</td><td class="r">${money(orderCalc(o).total)}</td></tr>`; }).join('') || `<tr><td colspan="10">${empty(hay ? 'Ninguna venta coincide con los filtros' : 'Sin ventas en este período')}</td></tr>`}</table></div>`;
-    $$('[data-o]', el).forEach(r => r.onclick = () => go('orden', r.dataset.o));
-    return fl;
+    $('#vclr', M).hidden = !hay;
+    $$('.vfil select', M).forEach(x => x.classList.toggle('on', !!x.value));
+    const por = {}; ok.forEach(o => (o.pagos || []).forEach(p => por[p.medio] = (por[p.medio] || 0) + p.monto));
+    const tip = {}; ok.forEach(o => { const k = vTipoLbl(o); tip[k] = (tip[k] || 0) + orderCalc(o).total; });
+    const mas = vMore ? `<div class="vmore"><div><h4>Por medio de pago</h4>${bars(Object.entries(por).sort((a, b) => b[1] - a[1]), sum(Object.values(por), x => x))}</div><div><h4>Por tipo de venta</h4>${bars(Object.entries(tip).sort((a, b) => b[1] - a[1]), tot)}</div>
+      <div><h4>Otros</h4><div class="dp-row"><span>Descuentos</span><b>${money(sum(ok, o => orderCalc(o).desc))}</b></div><div class="dp-row"><span>Propinas</span><b>${money(sum(ok, o => o.propina || 0))}</b></div><div class="dp-row"><span>Envíos</span><b>${money(sum(ok, o => o.envio || 0))}</b></div><div class="dp-row"><span>Anuladas</span><b>${fl.filter(o => o.estado === 'anulada').length}</b></div></div></div>` : '';
+    $('#vres', M).innerHTML = `<div class="vsum"><div><small>Ventas</small><b>${ok.length}</b></div><div><small>Promedio por venta</small><b>${money(ok.length ? tot / ok.length : 0)}</b></div><div><small>Personas</small><b>${px}</b></div><div><small>Promedio por persona</small><b>${money(px ? sum(conPax, o => orderCalc(o).total) / px : 0)}</b></div><div class="tot"><small>Total</small><b>${money(tot)}</b></div><button type="button" class="vmb" id="vmore" aria-expanded="${vMore}">MÁS INFO ${vMore ? '▴' : '▾'}</button></div>${mas}
+      <div class="tbl-wrap"><table class="tbl click"><tr><th>ID</th><th>Hora inicio</th><th class="hm">Hora cierre</th><th>Estado</th><th>Mesa</th><th class="hm">Cam / Rep</th><th>Cliente</th><th class="r">Total</th></tr>
+      ${fl.map(o => { const [et, cl] = ventasEstado(o), tp = x => (multi ? fecha(x).slice(0, 5) + ' ' : '') + hhmm(x); return `<tr data-o="${o.id}" class="${o.estado === 'anulada' ? 'anul' : ''}${vSel === o.id ? ' sel' : ''}"><td>${o.num}</td><td>${tp(o.creado)}</td><td class="hm">${o.cerrado && o.estado !== 'abierta' ? tp(o.cerrado) : '—'}</td><td><span class="pill ${cl}">${et}</span></td><td>${esc(o.tipo === 'mesa' ? 'Mesa ' + o.mesa : vTipoLbl(o))}</td><td class="hm">${esc(vRep(o))}</td><td>${esc(o.cliente?.nombre || '')}</td><td class="r">${money(orderCalc(o).total)}</td></tr>`; }).join('') || `<tr><td colspan="8">${empty(hay ? 'Ninguna venta coincide con los filtros' : 'Sin ventas en este período')}</td></tr>`}</table></div>`;
+    $('#vmore', M).onclick = () => { vMore = !vMore; draw(); };
+    $$('[data-o]', M).forEach(r => r.onclick = () => { vSel = r.dataset.o; $$('[data-o]', M).forEach(x => x.classList.toggle('sel', x === r)); side(); });
   };
-  let fl = draw();
-  const bindSel = (id, k) => { $('#' + id, el).onchange = e => { F[k] = e.target.value; fl = draw(); }; };
-  bindSel('fo', 'o'); bindSel('fm', 'm'); bindSel('fz', 'z'); bindSel('fe', 'e');
-  $('#vq', el).oninput = e => { F.q = e.target.value; fl = draw(); };
-  $('#vclr', el).onclick = () => { ventasFil = { q: '', o: '', m: '', z: '', e: '' }; render(); };
-  $$('[data-p]', el).forEach(b => b.onclick = () => { [ventasD1, ventasD2] = ventasPer(b.dataset.p); render(); });
-  const rango = () => { let a = $('#d1', el).value, b = $('#d2', el).value; if (!a || !b) return; if (a > b) [a, b] = [b, a]; ventasD1 = a; ventasD2 = b; render(); };
-  $('#d1', el).onchange = rango; $('#d2', el).onchange = rango;
-  $('#csv', el).onclick = () => csv([['N°', 'Fecha', 'Inicio', 'Cierre', 'Origen', 'Estado', 'Mozo', 'Cliente', 'Productos', 'Medios', 'Descuento', 'Total']].concat(fl.map(o => { const c = orderCalc(o); return [o.num, fecha(o.creado), hhmm(o.creado), o.cerrado ? hhmm(o.cerrado) : '', o.tipo === 'mesa' ? 'Mesa ' + o.mesa : o.canal, ventasEstado(o)[0], moz(o), o.cliente?.nombre || '', o.items.map(i => i.q + ' ' + i.n).join(' | '), (o.pagos || []).map(p => p.medio + ' ' + p.monto).join(' | '), c.desc, c.total]; })), 'ventas-' + ventasD1 + (multi ? '_' + ventasD2 : ''));
-};
+  const side = () => {
+    const o = vSel && DB.get('orders', vSel);
+    if (!o) { vSel = null; return mdSide(M, ''); }
+    const c = orderCalc(o), [et, cl] = ventasEstado(o), tp = x => x ? fecha(x) + ' ' + hhmm(x) : '';
+    const it = i => `<div class="dp-it"><span class="q">${i.q}</span><span class="n">${esc(i.n)}${(i.mods || []).length ? `<small>${esc(i.mods.map(m => m.n).join(', '))}</small>` : ''}${i.nota ? `<small>“${esc(i.nota)}”</small>` : ''}</span><b>${money(itemTotal(i))}</b></div>`;
+    mdSide(M, `${mdHead('VENTA', '#' + o.num, dpIb('vprint', 'Imprimir ticket', IC.print) + dpIb('vopen', 'Abrir la venta', IC.open))}
+      <div class="dp-body">${dpRow('Hora inicio', tp(o.creado))}${dpRow('Hora de cierre', o.estado !== 'abierta' ? tp(o.cerrado) : '')}${dpRow('Creada por', esc(o.por || ''))}${dpRow('Cerrada por', o.estado === 'cerrada' ? esc(o.cerroPor || '') : '')}${dpRow('Tipo', esc(vTipoLbl(o) + (o.canal && o.tipo !== 'mesa' && o.canal !== 'Mostrador' ? ' · ' + o.canal : '')))}${dpRow('Estado', `<span class="pill ${cl}">${et}</span>`)}${dpRow('Mesa', o.tipo === 'mesa' ? esc(o.mesa) : '')}${dpRow('Personas', o.pax || '')}${dpRow(o.tipo === 'delivery' ? 'Repartidor' : 'Camarero', esc(vRep(o)))}${o.cliente?.nombre ? dpRow('Cliente', esc(o.cliente.nombre) + (o.cliente.tel ? ' · ' + esc(o.cliente.tel) : '')) : ''}${o.tipo === 'delivery' && o.cliente?.dir ? dpRow('Dirección', esc(o.cliente.dir)) : ''}${o.estado === 'anulada' ? dpRow('Anulada', esc((o.anuladaPor || '') + (o.motivo ? ' · ' + o.motivo : ''))) : ''}
+      <div class="dp-sec">Adiciones</div>${o.items.map(it).join('') || '<p class="muted pad">Sin productos</p>'}
+      ${c.desc || o.envio || o.propina ? `<div class="dp-row"><span>Subtotal</span><b>${money(c.sub)}</b></div>` : ''}${c.desc ? `<div class="dp-row"><span>Descuento ${o.desc.tipo === '%' ? o.desc.v + '%' : ''}${o.desc.motivo ? ' · ' + esc(o.desc.motivo) : ''}</span><b>−${money(c.desc)}</b></div>` : ''}${o.envio ? `<div class="dp-row"><span>Envío</span><b>${money(o.envio)}</b></div>` : ''}
+      <div class="dp-tot"><span>Total</span><b>${money(c.total)}</b></div>
+      <div class="dp-sec">Pagos</div>${(o.pagos || []).map(p => `<div class="dp-row"><span>${esc(p.medio)}${p.t ? ' · ' + hhmm(p.t) : ''}</span><b>${money(p.monto)}</b></div>`).join('') || '<p class="muted pad">Sin pagos registrados</p>'}
+      ${c.resta > 0 && o.estado !== 'anulada' ? `<div class="dp-row"><span>Falta cobrar</span><b class="bad">${money(c.resta)}</b></div>` : ''}
+      <div class="dp-sec">Propinas</div>${o.propina ? `<div class="dp-row"><span>Propina</span><b>${money(o.propina)}</b></div>` : '<p class="muted pad">Sin propina</p>'}</div>`, s => {
+      $('#vprint', s).onclick = () => { queuePrint(ticketHTML(o), 'ticket'); toast('Ticket enviado a imprimir'); };
+      $('#vopen', s).onclick = () => go('orden', o.id);
+    });
+  };
+  draw(); side();
+  const bindSel = (id, k) => { $('#' + id, M).onchange = e => { F[k] = e.target.value; draw(); }; };
+  bindSel('ft', 'turno'); bindSel('fe', 'e'); bindSel('fo', 't'); bindSel('fz', 'z'); bindSel('fm', 'm'); bindSel('fx', 'mesa');
+  $('#vq', M).oninput = e => { F.q = e.target.value; draw(); };
+  $('#vclr', M).onclick = () => { ventasFil = { q: '', t: '', m: '', z: '', e: '', mesa: '', turno: '' }; render(); };
+  perBind(M, (a, b) => { ventasD1 = a; ventasD2 = b; vSel = null; render(); });
+  $('#vcerrar') && ($('#vcerrar').onclick = () => cerrarCajaDlg());
+  $('#vabrir') && ($('#vabrir').onclick = () => abrirCaja(() => render()));
+  $('#csv', M).onclick = () => csv([['N°', 'Fecha', 'Inicio', 'Cierre', 'Tipo', 'Mesa / canal', 'Estado', 'Cam / Rep', 'Cliente', 'Productos', 'Medios', 'Descuento', 'Total']].concat(fl.map(o => { const c = orderCalc(o); return [o.num, fecha(o.creado), hhmm(o.creado), o.cerrado && o.estado !== 'abierta' ? hhmm(o.cerrado) : '', vTipoLbl(o), o.tipo === 'mesa' ? 'Mesa ' + o.mesa : o.canal, ventasEstado(o)[0], vRep(o), o.cliente?.nombre || '', o.items.map(i => i.q + ' ' + i.n).join(' | '), (o.pagos || []).map(p => p.medio + ' ' + p.monto).join(' | '), c.desc, c.total]; })), 'ventas-' + ventasD1 + (multi ? '_' + ventasD2 : ''));
+}
+
+/* ── Movimientos de caja ── */
+function vMov(M) {
+  const all = between('moves', 't', ventasD1, ventasD2, () => route.v === 'ventas' && render());
+  if (!all) { M.innerHTML = '<div class="md-l"><p class="muted">Cargando…</p></div>'; return; }
+  const F = vMovFil, cajas = Object.fromEntries(DB.list('cash').map(c => [c.id, c]));
+  const rows = all.filter(m => (!F.tipo || m.tipo === F.tipo) && (!F.turno || m.cajaId === F.turno)).sort((a, b) => b.t - a.t);
+  const signed = m => m.tipo === 'egreso' ? -m.monto : m.monto;
+  const multi = ventasD1 !== ventasD2;
+  M.innerHTML = `<section class="md-l"><div class="md-top"><h2>Movimientos de caja</h2><div class="quick"><button class="btn" id="csv">Exportar</button><button class="btn pri" id="nmov">+ Nuevo movimiento</button></div></div>
+    ${perHtml(ventasD1, ventasD2)}
+    <div class="vfil">${fsel('ft', 'Turno', turnosEn(ventasD1, ventasD2).map(c => [c.id, turnoLbl(c)]), F.turno)}${fsel('fo', 'Tipo', [['ingreso', 'Ingresos'], ['egreso', 'Retiros y gastos']], F.tipo)}<button class="btn ghost sm" id="vclr" type="button" ${F.tipo || F.turno ? '' : 'hidden'}>Limpiar filtros</button></div>
+    <div class="vsum"><div><small>Registros</small><b>${rows.length}</b></div><div><small>Ingresos</small><b class="ok">${money(sum(rows.filter(m => m.tipo === 'ingreso'), m => m.monto))}</b></div><div><small>Retiros y gastos</small><b class="bad">${money(sum(rows.filter(m => m.tipo === 'egreso'), m => m.monto))}</b></div><div class="tot"><small>Total</small><b>${money(sum(rows, signed))}</b></div></div>
+    <div class="tbl-wrap"><table class="tbl click"><tr><th>Fecha</th><th class="hm">Caja</th><th class="r">Monto</th><th>Tipo</th><th>Comentario</th></tr>
+    ${rows.map(m => `<tr data-mv="${m.id}" class="${vSel === m.id ? 'sel' : ''}"><td>${multi ? fecha(m.t).slice(0, 5) + ' ' : ''}${hhmm(m.t)}</td><td class="hm">${cajas[m.cajaId] ? fecha(cajas[m.cajaId].abierta).slice(0, 5) + ' ' + hhmm(cajas[m.cajaId].abierta) : '—'}</td><td class="r ${m.tipo === 'egreso' ? 'bad' : 'ok'}">${m.tipo === 'egreso' ? '−' : '+'}${money(m.monto)}</td><td>${m.tipo === 'egreso' ? 'Retiro / gasto' : 'Ingreso'}</td><td>${esc(m.concepto || '')}</td></tr>`).join('') || `<tr><td colspan="5">${empty('Sin movimientos en este período', 'Los ingresos, retiros y gastos en efectivo que cargues quedan acá.')}</td></tr>`}</table></div></section><aside class="md-r"></aside>`;
+  const side = () => {
+    const m = vSel && DB.get('moves', vSel); if (!m) { vSel = null; return mdSide(M, ''); }
+    const cj = cajas[m.cajaId], editable = !!cj && !cj.cerrada && can('anular');
+    mdSide(M, `${mdHead('MOVIMIENTO', '', editable ? dpIb('mvdel', 'Eliminar movimiento', IC.trash) : '')}<div class="dp-body">${dpRow('Fecha', fecha(m.t) + ' ' + hhmm(m.t))}${dpRow('Tipo', m.tipo === 'egreso' ? 'Retiro / gasto en efectivo' : 'Ingreso de efectivo')}${dpRow('Monto', `<span class="${m.tipo === 'egreso' ? 'bad' : 'ok'}">${m.tipo === 'egreso' ? '−' : '+'}${money(m.monto)}</span>`)}${dpRow('Comentario', esc(m.concepto || ''))}${dpRow('Caja', cj ? esc(turnoLbl(cj)) : '')}${dpRow('Registrado por', esc(m.por || ''))}</div>`, s => {
+      $('#mvdel', s) && ($('#mvdel', s).onclick = () => confirmBox('¿Eliminar este movimiento? Cambia el efectivo esperado de la caja.', () => { DB.del('moves', m.id); vSel = null; toast('Movimiento eliminado'); }, 'Eliminar'));
+    });
+  };
+  side();
+  $$('[data-mv]', M).forEach(r => r.onclick = () => { vSel = r.dataset.mv; $$('[data-mv]', M).forEach(x => x.classList.toggle('sel', x === r)); side(); });
+  $('#ft', M).onchange = e => { F.turno = e.target.value; render(); };
+  $('#fo', M).onchange = e => { F.tipo = e.target.value; render(); };
+  $('#vclr', M).onclick = () => { vMovFil = { tipo: '', turno: '' }; render(); };
+  perBind(M, (a, b) => { ventasD1 = a; ventasD2 = b; vSel = null; render(); });
+  $('#nmov', M).onclick = () => movCaja();
+  $('#csv', M).onclick = () => csv([['Fecha', 'Hora', 'Tipo', 'Monto', 'Comentario', 'Registró']].concat(rows.map(m => [fecha(m.t), hhmm(m.t), m.tipo, signed(m), m.concepto || '', m.por || ''])), 'movimientos-caja-' + ventasD1 + (multi ? '_' + ventasD2 : ''));
+}
+
+/* ── Arqueos de caja ── */
+function vArq(M) {
+  const F = vArqFil, rows = turnosEn(ventasD1, ventasD2).filter(c => !F.e || (F.e === 'abierta' ? !c.cerrada : !!c.cerrada));
+  const sm = c => c.cerrada && c.resumen ? { total: c.resumen.total, ing: c.resumen.ing, egr: c.resumen.egr, efectivo: c.resumen.esperado, por: c.resumen.por } : cashSummary(c);
+  const abiertas = rows.filter(c => !c.cerrada), caja = openCash();
+  M.innerHTML = `<section class="md-l"><div class="md-top"><h2>Arqueos de caja</h2><div class="quick">${caja ? '<button class="btn" id="acerrar">Cerrar caja</button>' : '<button class="btn pri" id="aabrir">Abrir arqueo</button>'}<button class="btn" id="csv">Exportar</button></div></div>
+    ${perHtml(ventasD1, ventasD2)}
+    <div class="vfil">${fsel('fe', 'Estado', [['abierta', 'Abiertas'], ['cerrada', 'Cerradas']], F.e)}<button class="btn ghost sm" id="vclr" type="button" ${F.e ? '' : 'hidden'}>Limpiar</button></div>
+    <div class="vsum"><div><small>Cajas abiertas</small><b>${abiertas.length}</b></div><div><small>Saldo actual</small><b>${caja && settings().arqueoCiego && !can('anular') ? '•••' : money(caja ? cashSummary(caja).efectivo : 0)}</b></div><div><small>Total de ventas</small><b>${money(sum(rows, c => sm(c).total || 0))}</b></div><div><small>Entradas</small><b class="ok">${money(sum(rows, c => sm(c).ing || 0))}</b></div><div><small>Salidas</small><b class="bad">${money(sum(rows, c => sm(c).egr || 0))}</b></div></div>
+    <div class="tbl-wrap"><table class="tbl click"><tr><th>Apertura</th><th>Cierre</th><th class="r">$ Sistema</th><th class="r">$ Usuario</th><th class="r">Diferencia</th><th>Estado</th></tr>
+    ${rows.map(c => { const x = sm(c); return `<tr data-cj="${c.id}" class="${vSel === c.id ? 'sel' : ''}"><td>${fecha(c.abierta)} ${hhmm(c.abierta)}</td><td>${c.cerrada ? fecha(c.cerrada) + ' ' + hhmm(c.cerrada) : '—'}</td><td class="r">${money(x.efectivo)}</td><td class="r">${c.cerrada ? money(c.contado) : '—'}</td><td class="r ${c.dif < 0 ? 'bad' : c.dif > 0 ? 'ok' : ''}">${c.cerrada ? money(c.dif) : '—'}</td><td><span class="pill ${c.cerrada ? '' : 'ok'}">${c.cerrada ? 'Cerrado' : 'Abierto'}</span></td></tr>`; }).join('') || `<tr><td colspan="6">${empty('Sin cajas en este período')}</td></tr>`}</table></div></section><aside class="md-r"></aside>`;
+  const side = () => {
+    const c = vSel && DB.get('cash', vSel); if (!c) { vSel = null; return mdSide(M, ''); }
+    if (c.cerrada) mdSide(M, `${mdHead('ARQUEO', 'Cerrado', dpIb('aprint', 'Imprimir cierre', IC.print))}<div class="dp-body"><div class="ticket-preview">${cierreHTML(c)}</div>${c.nota ? dpRow('Nota', esc(c.nota)) : ''}</div>`, s => { $('#aprint', s).onclick = () => queuePrint(cierreHTML(c), 'cierre'); });
+    else {
+      const r = cashSummary(c);
+      mdSide(M, `${mdHead('ARQUEO', 'Abierto')}<div class="dp-body">${dpRow('Apertura', fecha(c.abierta) + ' ' + hhmm(c.abierta))}${dpRow('Abrió', esc(c.por || ''))}${dpRow('Efectivo inicial', money(c.inicial))}${dpRow('Cobrado', money(r.total))}${dpRow('Ingresos', money(r.ing))}${dpRow('Retiros y gastos', money(r.egr))}${dpRow('Efectivo esperado', settings().arqueoCiego && !can('anular') ? '•••' : money(r.efectivo))}
+        <div class="dp-sec">Por medio de pago</div><div class="pad">${bars(Object.entries(r.por).sort((a, b) => b[1] - a[1]), r.total)}</div><div class="pad"><button class="btn danger wide" id="acerrar2">Cerrar caja</button></div></div>`, s => { $('#acerrar2', s).onclick = () => cerrarCajaDlg(); });
+    }
+  };
+  side();
+  $$('[data-cj]', M).forEach(r => r.onclick = () => { vSel = r.dataset.cj; $$('[data-cj]', M).forEach(x => x.classList.toggle('sel', x === r)); side(); });
+  $('#fe', M).onchange = e => { F.e = e.target.value; render(); };
+  $('#vclr', M).onclick = () => { vArqFil = { e: '' }; render(); };
+  perBind(M, (a, b) => { ventasD1 = a; ventasD2 = b; vSel = null; render(); });
+  $('#acerrar') && ($('#acerrar').onclick = () => cerrarCajaDlg());
+  $('#aabrir') && ($('#aabrir').onclick = () => abrirCaja(() => render()));
+  $('#csv', M).onclick = () => csv([['Apertura', 'Cierre', 'Abrió', 'Cerró', 'Sistema', 'Usuario', 'Diferencia', 'Estado']].concat(rows.map(c => [fecha(c.abierta) + ' ' + hhmm(c.abierta), c.cerrada ? fecha(c.cerrada) + ' ' + hhmm(c.cerrada) : '', c.por || '', c.cerro || '', sm(c).efectivo, c.cerrada ? c.contado : '', c.cerrada ? c.dif : '', c.cerrada ? 'Cerrado' : 'Abierto'])), 'arqueos-' + ventasD1 + '_' + ventasD2);
+}
+
+/* ── Descuentos ── */
+function vDesc(M) {
+  const all = between('orders', 'creado', ventasD1, ventasD2, () => route.v === 'ventas' && render());
+  if (!all) { M.innerHTML = '<div class="md-l"><p class="muted">Cargando…</p></div>'; return; }
+  const rows = all.filter(o => o.desc && o.desc.v && orderCalc(o).desc > 0 && o.estado !== 'abierta').sort((a, b) => b.creado - a.creado);
+  const tot = sum(rows, o => orderCalc(o).desc), vend = sum(rows.filter(o => o.estado === 'cerrada'), o => orderCalc(o).total);
+  const multi = ventasD1 !== ventasD2;
+  M.innerHTML = `<section class="md-l"><div class="md-top"><h2>Descuentos</h2><div class="quick"><button class="btn" id="csv">Exportar</button></div></div>
+    ${perHtml(ventasD1, ventasD2)}
+    <div class="vsum"><div><small>Registros</small><b>${rows.length}</b></div><div class="tot"><small>Total descontado</small><b>${money(tot)}</b></div><div><small>Sobre lo vendido</small><b>${vend + tot ? Math.round(tot / (vend + tot) * 1000) / 10 : 0}%</b></div></div>
+    <div class="tbl-wrap"><table class="tbl click"><tr><th>Fecha</th><th>Venta</th><th>Descuento</th><th class="hm">Motivo</th><th class="hm">Aplicó</th><th class="r">Descontado</th><th class="r">Total venta</th></tr>
+    ${rows.map(o => `<tr data-o="${o.id}" class="${vSel === o.id ? 'sel' : ''}${o.estado === 'anulada' ? ' anul' : ''}"><td>${multi ? fecha(o.creado).slice(0, 5) + ' ' : ''}${hhmm(o.creado)}</td><td>#${o.num} · ${esc(o.tipo === 'mesa' ? 'Mesa ' + o.mesa : vTipoLbl(o))}</td><td>${o.desc.tipo === '%' ? o.desc.v + '%' : money(o.desc.v)}</td><td class="hm">${esc(o.desc.motivo || '')}</td><td class="hm">${esc(o.desc.por || '')}</td><td class="r">${money(orderCalc(o).desc)}</td><td class="r">${money(orderCalc(o).total)}</td></tr>`).join('') || `<tr><td colspan="7">${empty('Sin descuentos en este período')}</td></tr>`}</table></div></section><aside class="md-r"></aside>`;
+  const side = () => {
+    const o = vSel && DB.get('orders', vSel); if (!o) { vSel = null; return mdSide(M, ''); }
+    const c = orderCalc(o);
+    mdSide(M, `${mdHead('DESCUENTO', '#' + o.num, dpIb('dopen', 'Abrir la venta', IC.open))}<div class="dp-body">${dpRow('Venta', '#' + o.num + ' · ' + esc(o.tipo === 'mesa' ? 'Mesa ' + o.mesa : vTipoLbl(o)))}${dpRow('Fecha', fecha(o.creado) + ' ' + hhmm(o.creado))}${dpRow('Descuento', o.desc.tipo === '%' ? o.desc.v + '%' : money(o.desc.v))}${dpRow('Motivo', esc(o.desc.motivo || ''))}${dpRow('Aplicó', esc(o.desc.por || ''))}${dpRow('Subtotal', money(c.sub))}${dpRow('Descontado', '−' + money(c.desc))}${dpRow('Total de la venta', money(c.total))}${dpRow('Estado', ventasEstado(o)[0])}</div>`, s => { $('#dopen', s).onclick = () => go('orden', o.id); });
+  };
+  side();
+  $$('[data-o]', M).forEach(r => r.onclick = () => { vSel = r.dataset.o; $$('[data-o]', M).forEach(x => x.classList.toggle('sel', x === r)); side(); });
+  perBind(M, (a, b) => { ventasD1 = a; ventasD2 = b; vSel = null; render(); });
+  $('#csv', M).onclick = () => csv([['Fecha', 'Venta', 'Descuento', 'Motivo', 'Aplicó', 'Descontado', 'Total venta']].concat(rows.map(o => [fecha(o.creado) + ' ' + hhmm(o.creado), '#' + o.num, o.desc.tipo === '%' ? o.desc.v + '%' : o.desc.v, o.desc.motivo || '', o.desc.por || '', orderCalc(o).desc, orderCalc(o).total])), 'descuentos-' + ventasD1 + '_' + ventasD2);
+}
 
 /* ───────── reportes ───────── */
 let repD1 = null, repD2 = null, repTab = 'ventas';

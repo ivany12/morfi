@@ -191,7 +191,7 @@ const prodCost = p => sum(p.receta || [], r => { const i = DB.get('insumos', r.i
 function finalizeOrder(o) {
   if (o.estado === 'cerrada') return;
   const caja = openCash();
-  const fin = { ...o, estado: 'cerrada', cerrado: Date.now(), cajaId: o.cajaId || caja?.id || null };
+  const fin = { ...o, estado: 'cerrada', cerrado: Date.now(), cerroPor: ME ? ME.name : 'Online', cajaId: o.cajaId || caja?.id || null };
   DB.put('orders', fin);
   const uso = {};
   fin.items.forEach(it => {

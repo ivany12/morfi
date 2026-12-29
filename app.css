@@ -890,3 +890,37 @@ tr.grp-h td{background:var(--bg3);padding:6px 12px;font-size:12px;text-transform
 .ar.cam .ar-wrap::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:var(--r);background:radial-gradient(ellipse at 50% 46%,transparent 52%,rgba(0,0,0,.34) 100%)}
 .ar.cam .ar-lbl,.ar-offs{z-index:60}
 @media (max-width:600px){.ar.cam .ar-hud{left:8px;top:8px;padding:5px 9px 6px}.ar.cam .ar-hud b{font-size:17px}.ar.cam .ar-hud span{display:none}.ar.cam .ar-tools{right:8px;top:8px}.ar.cam .ar-tools button{padding:5px 9px}}
+
+/* Ventas y Gastos como Fudo: lista a la izquierda, detalle a la derecha */
+.main.mdcol{display:flex;flex-direction:column;overflow:hidden}
+.main.mdcol>.subbar{flex:none}
+.md{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,29vw,470px);background:var(--bg)}
+.md-l{min-width:0;min-height:0;overflow:auto;padding:14px 20px 32px}
+.md-r{min-width:0;min-height:0;overflow:auto;border-left:1px solid var(--line2);background:var(--bg2)}
+.md-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;flex-wrap:wrap}.md-top h2{margin:0}
+.md-none{padding:26px 22px;color:var(--mut);font-size:15px;display:flex;gap:10px;align-items:center}.md-none span{font-size:22px;line-height:1}
+.dp-h{display:flex;align-items:center;gap:10px;padding:0 12px 0 16px;min-height:50px;background:#1b1b1b;color:#fff;position:sticky;top:0;z-index:2}
+.dp-h b{font-size:15px;letter-spacing:.06em;font-weight:700}.dp-id{font-size:13px;opacity:.8;background:rgba(255,255,255,.14);border-radius:3px;padding:2px 8px}
+.dp-btns{margin-left:auto;display:flex;gap:6px}.dp-ib{width:34px;height:34px;border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;border-radius:3px;display:grid;place-items:center;cursor:pointer;padding:0}.dp-ib:hover{background:rgba(255,255,255,.16)}
+.dp-back{display:none;border:0;background:transparent;color:#fff;font-size:26px;line-height:1;cursor:pointer;padding:0 6px 4px 0}
+.dp-body{padding:0 0 28px}
+.dp-row{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:9px 16px;border-bottom:1px solid var(--line);font-size:14px}.dp-row span{color:var(--mut)}.dp-row b{font-weight:600;text-align:right;min-width:0;overflow-wrap:anywhere}
+.dp-sec{background:#8a8a85;color:#fff;font-weight:700;letter-spacing:.05em;font-size:12px;padding:7px 16px;text-transform:uppercase;margin-top:6px}
+.dp-it{display:grid;grid-template-columns:28px 1fr auto;gap:8px;padding:8px 16px;border-bottom:1px solid var(--line);font-size:14px;align-items:baseline}.dp-it .q{color:var(--mut)}.dp-it .n small{display:block;color:var(--mut);font-size:12px}
+.dp-tot{display:flex;justify-content:space-between;padding:12px 16px;font-size:20px;font-weight:700;background:var(--bg)}
+.dp-body .pad,.pad{padding:10px 16px}.dp-body .wide{width:100%}
+.md-l .vsum{display:flex;flex-wrap:wrap;align-items:stretch;background:var(--bg2);border:1px solid var(--line);border-radius:6px;margin:0 0 12px;overflow:hidden}
+.vsum>div{flex:1 1 130px;padding:10px 16px;border-right:1px solid var(--line);min-width:0}.vsum small{display:block;color:var(--mut);font-size:12px}.vsum b{display:block;font-size:22px;line-height:1.2;font-weight:600}
+.vsum>div.tot{background:#1b1b1b;color:#fff;border-right:0}.vsum>div.tot small{color:#c9c9c2}.vsum>div.tot b{font-size:26px}
+.vmb{border:0;background:var(--bg);color:var(--tx);font:700 12px var(--font);letter-spacing:.06em;padding:0 18px;cursor:pointer;border-left:1px solid var(--line)}.vmb:hover{background:var(--bg3)}
+.vmore{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px;background:var(--bg2);border:1px solid var(--line);border-radius:6px;padding:12px 16px;margin:-4px 0 12px}.vmore h4{margin:0 0 8px;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+.md-l .tbl tr.sel td{background:rgba(241,187,0,.2)}
+.ticket-preview{margin:12px 16px}
+@media (max-width:900px){
+  .md{grid-template-columns:minmax(0,1fr)}
+  .md .md-r{display:none;border-left:0}
+  .md.has-sel .md-l{display:none}.md.has-sel .md-r{display:block}
+  .dp-back{display:block}
+  .md-l{padding:12px 12px 28px}
+}
+.dp-row b span.bad,.dp-row b span.ok{color:inherit}.dp-row b .bad{color:var(--bad,#c62828)}.dp-row b .ok{color:var(--ok,#1e7d3a)}
