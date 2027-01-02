@@ -443,29 +443,24 @@
   }
 
   // Plano plano (sin 3D): mesas, bancos de madera y sillas de adentro, en metros (x = a lo ancho, y = desde la puerta).
-  // Medidas de la escena de arriba, salvo la 3: en el local real es horizontal, contra la pared del fondo (foto de la cámara, 28/12/2026).
+  // Medidas de la escena de arriba, salvo la 3 (horizontal, contra la pared del fondo: foto de la cámara, 28/12/2026) y la disposición de la 4, 5, 7 y 19, que es la que pidió Ivan el 02/01/2027.
   // Las dobles (1, 2, 3, 19) son dos mesas cuadradas juntas; si se separan (settings.extras) quedan dos cuadradas.
   // Devuelve { T: { mesa: {x0,x1,y0,y1} }, B: [bancos], C: [{ x, y, f, c }] } (f = hacia dónde mira la silla, c = 'y' amarilla / 'k' negra).
   function plan(armed) {
     const T = {}, B = [], C = [], CH = .42, has = (r, a, b) => Math.max(0, Math.min(r.x1, a + CH / 2) - Math.max(r.x0, a - CH / 2)) * Math.max(0, Math.min(r.y1, b + CH / 2) - Math.max(r.y0, b - CH / 2));
     let cur = null;   // mesa a la que pertenecen los bancos y sillas que se van sumando (el plano los mueve juntos)
-    const bench = (x0, x1, y0, y1) => B.push({ x0, x1, y0, y1, g: cur }), chair = (x, y, f, c) => C.push({ x, y, f, c, g: cur });
+    const bench = (x0, x1, y0, y1) => B.push({ x0, x1, y0, y1, g: cur }), chair = (x, y, f, c, s) => C.push({ x, y, f, c, g: cur, s: s ? 1 : 0 });   // s = banqueta redonda (las barras)
     const exOf = n => Object.keys(armed || {}).find(e => armed[e] === n) || null;
-    // 1 y 2: contra la pared derecha, con banco de madera de ese lado y una silla por cuadrada del lado del pasillo. 19: contra la izquierda, con sillas en el pasillo y en las puntas
+    // 1 y 2: contra la pared derecha (a la izquierda en pantalla), en vertical, con banco de madera contra la pared y una silla por cuadrada del lado del pasillo
     Object.entries(DBL).forEach(([n, [side, y0]]) => {
-      if (n === '3') return;
+      if (n === '3' || n === '19') return;
       cur = n;
-      const ex = exOf(n), R = side === 'R', x0 = R ? W - 1.0 : .12, x1 = x0 + SQ, split = !!ex;
+      const ex = exOf(n), x0 = W - 1.0, x1 = x0 + SQ, split = !!ex;
       const A = { x0, x1, y0, y1: y0 + SQ }, Bb = split ? { x0, x1, y0: y0 + SQ + GAP, y1: y0 + 2 * SQ + GAP } : null, J = { x0, x1, y0, y1: y0 + 2 * SQ };
       if (split) { T[n] = A; T[ex] = Bb; } else T[n] = J;
-      const yA = y0 + SQ / 2, yB = split ? Bb.y0 + SQ / 2 : y0 + 1.5 * SQ, end = split ? Bb.y1 : J.y1;
-      if (R) {
-        if (split) { bench(W - .38, W - .02, A.y0 - .05, A.y1 + .05); bench(W - .38, W - .02, Bb.y0 - .05, Bb.y1 + .05); } else bench(W - .38, W - .02, y0 - .05, J.y1 + .05);
-        chair(x0 - .3, yA, [1, 0], 'y'); chair(x0 - .3, yB, [1, 0], 'k');
-      } else {
-        chair(x1 + .3, yA, [-1, 0], 'k'); chair(x1 + .3, yB, [-1, 0], 'y');
-        chair((x0 + x1) / 2, y0 - .27, [0, 1], 'k'); chair((x0 + x1) / 2, end + .27, [0, -1], 'y');
-      }
+      const yA = y0 + SQ / 2, yB = split ? Bb.y0 + SQ / 2 : y0 + 1.5 * SQ;
+      if (split) { bench(W - .38, W - .02, A.y0 - .05, A.y1 + .05); bench(W - .38, W - .02, Bb.y0 - .05, Bb.y1 + .05); } else bench(W - .38, W - .02, y0 - .05, J.y1 + .05);
+      chair(x0 - .3, yA, [1, 0], 'y'); chair(x0 - .3, yB, [1, 0], 'k');
     });
     // 3: horizontal, contra la pared del fondo: banco de madera contra esa pared y dos sillas del lado del salón
     {
@@ -475,12 +470,33 @@
       if (split) { T['3'] = A; T[ex] = Bb; bench(A.x0 - .05, A.x1 + .05, L - .38, L - .02); bench(Bb.x0 - .05, Bb.x1 + .05, L - .38, L - .02); chair((A.x0 + A.x1) / 2, y0 - .3, [0, 1], 'y'); chair((Bb.x0 + Bb.x1) / 2, y0 - .3, [0, 1], 'k'); }
       else { T['3'] = J; bench(J.x0 - .05, J.x1 + .05, L - .38, L - .02); chair(J.x0 + SQ / 2, y0 - .3, [0, 1], 'y'); chair(J.x0 + 1.5 * SQ, y0 - .3, [0, 1], 'k'); }
     }
-    // 4: rectangular, con banco del lado de la 7 y dos sillas del lado del salón
-    cur = '4'; T['4'] = { x0: 1.15, x1: 1.85, y0: .95, y1: 2.2 }; bench(.78, 1.12, .85, 2.25); chair(2.1, 1.3, [-1, 0], 'k'); chair(2.1, 1.85, [-1, 0], 'k');
-    // 7: chica, contra los azulejos, con una silla en cada punta
-    cur = '7'; T['7'] = { x0: .12, x1: .72, y0: 1.15, y1: 1.95 }; chair(.42, .85, [0, 1], 'k'); chair(.42, 2.25, [0, -1], 'k');
-    // 5: cuadrada, frente a la exhibidora
-    cur = '5'; T['5'] = { x0: 1.45, x1: 2.15, y0: 3.05, y1: 3.75 }; chair(1.8, 4.0, [0, -1], 'y'); chair(1.8, 2.8, [0, 1], 'k');
+    // Tres columnas y tres filas, como pidió Ivan (02/01/2027): 1 | 4 | 7 arriba, 2 | 5 en el medio, 3 | 19 abajo.
+    // Columna del medio (4 y 5) centrada en el plano; 7 y 19 a la derecha, pegadas a los azulejos.
+    const CX = 2.015, XR = -.42, R1 = 1.7, R2 = 3.55, R3 = 5.35, BD = .5, BL = 1.4;   // centro de la columna del medio, borde derecho (pantalla) de la otra, centro de cada fila, fondo y largo de una barra
+    // 4 y 7: dos barras iguales con 6 banquetas (3 de cada lado). La 4 va parada (en vertical) y la 7 acostada
+    const barra = (n, cx, cy, vert) => {
+      cur = n;
+      if (vert) {
+        T[n] = { x0: cx - BD / 2, x1: cx + BD / 2, y0: cy - BL / 2, y1: cy + BL / 2 };
+        [0, 1, 2].forEach(i => { const y = cy - BL / 2 + .23 + i * .47; chair(cx - BD / 2 - .27, y, [1, 0], 'k', 1); chair(cx + BD / 2 + .27, y, [-1, 0], 'k', 1); });
+      } else {
+        T[n] = { x0: cx - BL / 2, x1: cx + BL / 2, y0: cy - BD / 2, y1: cy + BD / 2 };
+        [0, 1, 2].forEach(i => { const x = cx - BL / 2 + .23 + i * .47; chair(x, cy - BD / 2 - .27, [0, 1], 'k', 1); chair(x, cy + BD / 2 + .27, [0, -1], 'k', 1); });
+      }
+    };
+    barra('4', CX, R1, true);
+    barra('7', XR + BL / 2, R1, false);
+    // 19: igual que la 3 (doble, acostada, en la fila de abajo) pero con 2 sillas por lado en vez de banco; si se separa, cada cuadrada queda con una silla por lado
+    {
+      cur = '19';
+      const ex = exOf('19'), y0 = R3 - SQ / 2, y1 = R3 + SQ / 2, split = !!ex;
+      const J = { x0: XR, x1: XR + 2 * SQ, y0, y1 }, Bb = { x0: XR + SQ, x1: XR + 2 * SQ, y0, y1 }, A = { x0: XR - GAP, x1: XR + SQ - GAP, y0, y1 };
+      const par = (r, ca, cb) => { const x = (r.x0 + r.x1) / 2; chair(x, y0 - .3, [0, 1], ca); chair(x, y1 + .3, [0, -1], cb); };
+      if (split) { T['19'] = A; T[ex] = Bb; par(A, 'y', 'k'); par(Bb, 'k', 'y'); }
+      else { T['19'] = J; par({ x0: J.x0, x1: J.x0 + SQ }, 'y', 'k'); par({ x0: J.x0 + SQ, x1: J.x1 }, 'k', 'y'); }
+    }
+    // 5: la mitad de la 19, cuadrada con dos sillas
+    cur = '5'; T['5'] = { x0: CX - SQ / 2, x1: CX + SQ / 2, y0: R2 - SQ / 2, y1: R2 + SQ / 2 }; chair(CX, R2 + SQ / 2 + .3, [0, -1], 'y'); chair(CX, R2 - SQ / 2 - .3, [0, 1], 'k');
     // una silla que cae encima de una mesa, o encima de otra silla ya puesta, no se dibuja
     const ok = [];
     C.forEach(c => { if (Object.values(T).some(r => has(r, c.x, c.y) > .25 * CH * CH) || ok.some(o => Math.abs(o.x - c.x) < CH * .7 && Math.abs(o.y - c.y) < CH * .7)) return; ok.push(c); });

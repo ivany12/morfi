@@ -96,29 +96,42 @@ function quitFree(n) {
 }
 const canMoveT = n => !!freeTable(n) || planLoose.has(n);
 /* Plano de adentro: se reparte en toda la pantalla. Los elementos traen su lugar en metros (data-x/y/w/h, desde la esquina de arriba a la izquierda) y el grupo al que pertenecen
-   (una mesa con sus bancos y sillas). Las mesas se achican un poco (PHI) y cada grupo se corre según lo lejos que está del borde, así queda lugar libre entre una y otra. */
+   (una mesa con sus bancos y sillas). Las mesas se achican un poco (PHI) y el CENTRO DE LA MESA de cada grupo se corre de forma lineal (c' = a + k·c), así las columnas y filas de mesas
+   que están alineadas en el local quedan alineadas en pantalla, el plano queda centrado y entre una mesa y otra queda lugar libre. */
 let fplRO = null;
 const FPL_PHI = .88, FPL_KU = 2.4, FPL_KV = 1.7, FPL_M = .1, FPL_INF = .05;   // FPL_INF: cuánto más grande se dibuja cada mesa que su medida real
+// mejor estiramiento k y desplazamiento a de un eje: cada grupo (ancla c, con a de largo hacia un lado y b hacia el otro) tiene que seguir adentro del borde (margen FPL_M) una vez movido a a + k·c
+function fitAxis(items, Lm, kmax) {
+  const lo = it => FPL_M + it.a, hi = it => Lm - FPL_M - it.b;
+  let k = Infinity;
+  items.forEach(i => items.forEach(j => { if (j.c > i.c + 1e-6) k = Math.min(k, (hi(j) - lo(i)) / (j.c - i.c)); }));
+  k = isFinite(k) ? Math.min(kmax, Math.max(1, k)) : 1;
+  let amin = -Infinity, amax = Infinity;
+  items.forEach(i => { amin = Math.max(amin, lo(i) - k * i.c); amax = Math.min(amax, hi(i) - k * i.c); });
+  return { k, a: isFinite(amin) && isFinite(amax) ? (amin + amax) / 2 : 0 };
+}
 function layoutFpl(stage) {
   const Rw = stage.clientWidth, Rh = stage.clientHeight, uw = +stage.dataset.uw, vh = +stage.dataset.vh;
   if (!Rw || !Rh || !uw || !vh) return;
   const els = [...stage.querySelectorAll('[data-g]')], G = {};
   els.forEach(e => {
-    const x = +e.dataset.x, y = +e.dataset.y, g = G[e.dataset.g] || (G[e.dataset.g] = { l: 1e9, t: 1e9, r: -1e9, b: -1e9 });
-    g.l = Math.min(g.l, x); g.t = Math.min(g.t, y); g.r = Math.max(g.r, x + +e.dataset.w); g.b = Math.max(g.b, y + +e.dataset.h);
+    const x = +e.dataset.x, y = +e.dataset.y, w = +e.dataset.w, h = +e.dataset.h, g = G[e.dataset.g] || (G[e.dataset.g] = { l: 1e9, t: 1e9, r: -1e9, b: -1e9, tl: 1e9, tt: 1e9, tr: -1e9, tb: -1e9 });
+    g.l = Math.min(g.l, x); g.t = Math.min(g.t, y); g.r = Math.max(g.r, x + w); g.b = Math.max(g.b, y + h);
+    if (e.classList.contains('fm')) { g.tl = Math.min(g.tl, x); g.tt = Math.min(g.tt, y); g.tr = Math.max(g.tr, x + w); g.tb = Math.max(g.tb, y + h); }
   });
   const s = Math.min(Rw / uw, Rh / vh) * FPL_PHI, Wm = Rw / s, Hm = Rh / s;
-  let ku = Infinity, kv = Infinity;
-  Object.values(G).forEach(g => { if (g.l > .3) ku = Math.min(ku, (Wm - FPL_M - g.r) / g.l); if (g.t > .3) kv = Math.min(kv, (Hm - FPL_M - g.b) / g.t); });
-  ku = 1 + Math.min(FPL_KU - 1, Math.max(0, isFinite(ku) ? ku : 0)); kv = 1 + Math.min(FPL_KV - 1, Math.max(0, isFinite(kv) ? kv : 0));
+  const gs = Object.values(G);
+  gs.forEach(g => { const T = g.tl < g.tr; g.cx = T ? (g.tl + g.tr) / 2 : (g.l + g.r) / 2; g.cy = T ? (g.tt + g.tb) / 2 : (g.t + g.b) / 2; });
+  const X = fitAxis(gs.map(g => ({ c: g.cx, a: g.cx - g.l, b: g.r - g.cx })), Wm, FPL_KU), Y = fitAxis(gs.map(g => ({ c: g.cy, a: g.cy - g.t, b: g.b - g.cy })), Hm, FPL_KV);
+  gs.forEach(g => { g.dx = X.a + (X.k - 1) * g.cx; g.dy = Y.a + (Y.k - 1) * g.cy; });
   const rects = [];
   els.forEach(e => {
-    const g = G[e.dataset.g], x = +e.dataset.x + g.l * (ku - 1), y = +e.dataset.y + g.t * (kv - 1), w = +e.dataset.w, h = +e.dataset.h;
+    const g = G[e.dataset.g], x = +e.dataset.x + g.dx, y = +e.dataset.y + g.dy, w = +e.dataset.w, h = +e.dataset.h;
     e.style.left = (x * s).toFixed(1) + 'px'; e.style.top = (y * s).toFixed(1) + 'px'; e.style.width = (w * s).toFixed(1) + 'px'; e.style.height = (h * s).toFixed(1) + 'px';
     if (e.classList.contains('fm') || e.classList.contains('bn') || e.classList.contains('ch')) rects.push({ x0: x, x1: x + w, y0: y, y1: y + h });
   });
   stage.style.setProperty('--s', s.toFixed(3) + 'px');
-  stage._lay = { s, ku, kv, Wm, Hm, rects };
+  stage._lay = { s, ku: X.k, kv: Y.k, au: X.a, av: Y.a, Wm, Hm, rects };
   if (stage._after) stage._after();
 }
 // poner o mover una mesa en el plano: se toca o se arrastra; la mesa fantasma se pone roja si pisa otra mesa o un banco.
@@ -130,8 +143,8 @@ function bindPlace(el, C) {
   const hit = (r, q) => r.x0 < q.x1 + .03 && r.x1 > q.x0 - .03 && r.y0 < q.y1 + .03 && r.y1 > q.y0 - .03;
   const q5 = v => Math.round(v * 20) / 20;
   // centro en metros del plano ya estirado (0,0 = esquina de arriba a la izquierda) <-> centro guardado (mundo: x hacia la pared de los bancos, y desde la puerta)
-  const toStage = p => { const { w, h } = dims(), L = stage._lay; return { cx: (-p.x - w / 2 - C.u0) * L.ku + w / 2, cy: (p.y - h / 2 - C.v0) * L.kv + h / 2 }; };
-  const toBase = c => { const { w, h } = dims(), L = stage._lay; return { x: +(-(C.u0 + (c.cx - w / 2) / L.ku + w / 2)).toFixed(3), y: +(C.v0 + (c.cy - h / 2) / L.kv + h / 2).toFixed(3) }; };
+  const toStage = p => { const L = stage._lay; return { cx: L.au + L.ku * (-p.x - C.u0), cy: L.av + L.kv * (p.y - C.v0) }; };
+  const toBase = c => { const L = stage._lay; return { x: +(-(C.u0 + (c.cx - L.au) / L.ku)).toFixed(3), y: +(C.v0 + (c.cy - L.av) / L.kv).toFixed(3) }; };
   const fit = c => { const { w, h } = dims(), L = stage._lay; return { cx: Math.min(Math.max(q5(c.cx), w / 2 + .05), L.Wm - w / 2 - .05), cy: Math.min(Math.max(q5(c.cy), h / 2 + .05), L.Hm - h / 2 - .05) }; };
   const bad = c => { const { w, h } = dims(), r = { x0: c.cx - w / 2, x1: c.cx + w / 2, y0: c.cy - h / 2, y1: c.cy + h / 2 }; return stage._lay.rects.some(q => hit(r, q)); };
   const draw = c => {
@@ -303,7 +316,7 @@ VIEWFN.salon = el => {
       // El plano se estira para usar toda la pantalla: cada mesa con sus bancos y sillas se corre junta y queda lugar entre una y otra (layoutFpl).
       const pad = .1, inf = FPL_INF, CH = PL.CH, f3 = v => +v.toFixed(3);
       const SC = r => ({ u0: -r.x1, u1: -r.x0, v0: r.y0, v1: r.y1 });   // metros del local -> ejes de la pantalla (u: derecha, v: abajo)
-      const chR = c => ({ x0: c.x - CH / 2, x1: c.x + CH / 2, y0: c.y - CH / 2, y1: c.y + CH / 2 });
+      const chR = c => { const h = (c.s ? .34 : CH) / 2; return { x0: c.x - h, x1: c.x + h, y0: c.y - h, y1: c.y + h }; };   // las banquetas de las barras son más chicas que una silla
       const place = {}, sueltas = [];
       vis.forEach(t => { const r = isFreeT(t) ? freeRect(t) : RP[t.n]; if (r) place[t.n] = r; else sueltas.push(t); });
       const fijo = Object.keys(place).filter(n => !isFreeT(tables.find(t => t.n === n))).map(n => SC(place[n])).concat(PL.B.map(SC), PL.C.map(c => SC(chR(c))));
@@ -318,11 +331,11 @@ VIEWFN.salon = el => {
       const at = (r, g, gap = 0) => { const q = SC(r); return `data-g="${esc(g)}" data-x="${f3(q.u0 - gap - u0)}" data-y="${f3(q.v0 - gap - v0)}" data-w="${f3(q.u1 - q.u0 + 2 * gap)}" data-h="${f3(q.v1 - q.v0 + 2 * gap)}"`; };
       const bancos = PL.B.map(r => `<i class="bn ${SC(r).u1 - SC(r).u0 > SC(r).v1 - SC(r).v0 ? 'h' : 'v'}" ${at(r, 'g' + r.g)}></i>`).join('');
       // el respaldo queda del lado contrario a la mesa
-      const sillas = PL.C.map(c => { const fx = -c.f[0], fy = c.f[1], b = Math.abs(fx) > Math.abs(fy) ? (fx > 0 ? 'l' : 'r') : (fy > 0 ? 't' : 'b'); return `<i class="ch ${c.c}" data-b="${b}" ${at(chR(c), 'g' + c.g)}></i>`; }).join('');
+      const sillas = PL.C.map(c => { const fx = -c.f[0], fy = c.f[1], b = Math.abs(fx) > Math.abs(fy) ? (fx > 0 ? 'l' : 'r') : (fy > 0 ? 't' : 'b'); return `<i class="ch ${c.c}${c.s ? ' st' : ''}"${c.s ? '' : ` data-b="${b}"`} ${at(chR(c), 'g' + c.g)}></i>`; }).join('');
       const mesasH = vis.map(t => {
         const q = place[t.n], I = info(t);
         const sub = I.st === 'busy' || I.st === 'bill' ? `<span class="fw">${esc(I.o.mozo || I.o.por || '')}</span>${I.o.pax ? `<i class="fp" title="Personas">${I.o.pax}</i>` : ''}` : I.st === 'res' ? `<span class="fw">${esc(I.r.hora)}</span>` : '';
-        return `<button class="fm ${I.st}${t.pf === 'rd' ? ' rd' : ''}${Math.min(q.x1 - q.x0, q.y1 - q.y0) < .65 ? ' sm' : ''}${selT === t.n ? ' sel' : ''}" data-m="${esc(t.n)}" ${at(q, gT(t), inf)} aria-label="Mesa ${esc(t.n)}"><b>${esc(t.n)}</b>${sub}</button>`;
+        return `<button class="fm ${I.st}${t.pf === 'rd' ? ' rd' : ''}${Math.min(q.x1 - q.x0, q.y1 - q.y0) < .65 ? ' sm' : ''}${q.x1 - q.x0 > 1.6 * (q.y1 - q.y0) ? ' wd' : ''}${selT === t.n ? ' sel' : ''}" data-m="${esc(t.n)}" ${at(q, gT(t), inf)} aria-label="Mesa ${esc(t.n)}"><b>${esc(t.n)}</b>${sub}</button>`;
       }).join('');
       placeCtx = { u0, v0 };
       const PF = [['sq', 'Cuadrada'], ['rd', 'Redonda'], ['lg', 'Larga']];

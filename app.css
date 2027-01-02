@@ -669,12 +669,17 @@ tr.grp-h td{background:var(--bg3);padding:6px 12px;font-size:12px;text-transform
 .fpl .bn.h{background-image:repeating-linear-gradient(180deg,transparent 0 33%,rgba(255,255,255,.16) 33% 35%,transparent 35% 66%,rgba(255,255,255,.16) 66% 68%,transparent 68%)}
 .fpl .ch{z-index:1;border-radius:24%;pointer-events:none;border:1px solid rgba(0,0,0,.45)}
 .fpl .ch.y{background:#f1bb00;--bk:#b48b00}.fpl .ch.k{background:#2a2a2e;--bk:#68686f}
+/* banquetas de las barras (4 y 7): redondas, negras, con el asiento de madera un poco más claro */
+.fpl .ch.st{border-radius:50%;background:radial-gradient(circle,#4b4b52 0 52%,#2a2a2e 54%)}
+.fpl .ch.st::after{display:none}
 .fpl .ch::after{content:"";position:absolute;background:var(--bk);border-radius:2px}
 .fpl .ch[data-b=l]::after{left:0;top:0;bottom:0;width:26%}.fpl .ch[data-b=r]::after{right:0;top:0;bottom:0;width:26%}
 .fpl .ch[data-b=t]::after{top:0;left:0;right:0;height:26%}.fpl .ch[data-b=b]::after{bottom:0;left:0;right:0;height:26%}
 [data-theme=dark] .fpl .bn{border-color:#555}[data-theme=dark] .fpl .ch.k{border-color:#777}
 .fpl .fm b{font-size:clamp(20px,calc(var(--s) * .38),76px)}
 .fpl .fm .fw{font-size:clamp(10px,calc(var(--s) * .12),20px)}
+/* mesas muy largas y bajas (las barras): número, nombre y personas en una sola línea */
+.fpl .fm.wd{flex-direction:row;gap:calc(var(--s) * .12)}.fpl .fm.wd b{font-size:clamp(18px,calc(var(--s) * .3),60px)}.fpl .fm.wd .fw{max-width:42%}
 .fpl .fm.sm{gap:1px}.fpl .fm.sm b{font-size:clamp(16px,calc(var(--s) * .24),40px)}
 .fpl .fm .fp{min-width:clamp(22px,calc(var(--s) * .21),34px);height:clamp(16px,calc(var(--s) * .18),26px);line-height:clamp(16px,calc(var(--s) * .18),26px);font-size:clamp(10px,calc(var(--s) * .12),16px);border-radius:14px}
 .fpl .fm.sm .fp{height:clamp(15px,calc(var(--s) * .15),22px);line-height:clamp(15px,calc(var(--s) * .15),22px);min-width:22px}
