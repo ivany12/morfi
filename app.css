@@ -1,11 +1,11 @@
-/* Gestión · estilos. Una sola familia tipográfica (Helvetica: TeX Gyre Heros). High Voltage solo en el logo. */
-@font-face{font-family:Heros;src:url(fonts/texgyreheros-regular.woff2) format('woff2');font-weight:400;font-style:normal;font-display:swap}
-@font-face{font-family:Heros;src:url(fonts/texgyreheros-bold.woff2) format('woff2');font-weight:700;font-style:normal;font-display:swap}
-@font-face{font-family:'Heros Cn';src:url(fonts/texgyreheroscn-regular.woff2) format('woff2');font-weight:400;font-style:normal;font-display:swap}
-@font-face{font-family:'Heros Cn';src:url(fonts/texgyreheroscn-bold.woff2) format('woff2');font-weight:700;font-style:normal;font-display:swap}
+/* Gestión · estilos. Una sola familia tipográfica: Inter, la misma que usa Fudo (más abierta que Helvetica). High Voltage solo en el logo.
+   Los pesos "negrita" (700 y 800) usan la semibold (600), que es la que usa Fudo para remarcar. */
+@font-face{font-family:Inter;src:url(fonts/inter-400.woff2) format('woff2');font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:Inter;src:url(fonts/inter-500.woff2) format('woff2');font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:Inter;src:url(fonts/inter-600.woff2) format('woff2');font-weight:600 800;font-style:normal;font-display:swap}
 @font-face{font-family:HV;src:url(hv.woff2) format('woff2');font-weight:400;font-display:swap}
 
-:root{--acc:#f1bb00;--on-acc:#0b0b0a;--r:4px;--font:Heros,'Helvetica Neue',Helvetica,Arial,sans-serif;--fcn:'Heros Cn','Helvetica Neue',Helvetica,Arial,sans-serif;--top-h:62px}
+:root{--acc:#f1bb00;--on-acc:#0b0b0a;--r:4px;--font:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;--fcn:var(--font);--top-h:62px}
 [data-theme=light]{--bg:#fff;--bg2:#fff;--bg3:#f6f6f3;--line:#e7e7e2;--line2:#cdcdc6;--tx:#0b0b0a;--mut:#6a6a63;--ok:#1b7f3f;--bad:#c62828;--warn:#a85f00;--top:#fff;--top-tx:#0b0b0a;--top-mut:#55554f;--sel:#fff1b8}
 [data-theme=dark]{--bg:#0f0f0e;--bg2:#181817;--bg3:#222221;--line:#2e2e2c;--line2:#4a4a46;--tx:#f2f2ee;--mut:#9a9a92;--ok:#4cc27a;--bad:#ff6b5e;--warn:#f0a43a;--top:#000;--top-tx:#f2f2ee;--top-mut:#8a8a82;--sel:#2b2610}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -20,6 +20,7 @@ h4{margin:14px 0 6px;font-size:13px}
 .big{font-size:1.15em}
 .nota{color:var(--warn)}
 .num,.kpi b,.pay-total .big,.tot .big{font-family:var(--fcn);font-weight:700}
+.num,.kpi b,.pay-total .big,.tot .big,.it-p,.vlist td.n,.prod .pp,.clock,.kh span{font-variant-numeric:tabular-nums}
 
 /* botones */
 .btn{background:var(--bg2);border:1px solid var(--line2);border-radius:var(--r);padding:8px 14px;cursor:pointer;font-weight:700;font-size:13px;min-height:40px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
