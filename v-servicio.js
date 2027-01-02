@@ -2,6 +2,8 @@
 'use strict';
 
 /* ───────── salón: el local en realidad aumentada (vista isométrica) + lista ───────── */
+// las salas vienen guardadas en mayúsculas (ADENTRO): en pantalla se ven como título (Adentro, Take away), como en Fudo
+const zlabel = n => { n = String(n || ''); return n && n === n.toUpperCase() && n !== n.toLowerCase() ? n.charAt(0) + n.slice(1).toLowerCase() : n; };
 let zonaSel = 0, planEdit = false, moving = null, salonVista = null, arRot = null, lastSelT = null, l3Yaw = null, l3View = null, l3Top = null;
 // elegir una mesa = cambiar el pedido que se ve a la derecha (sin salir del plano); el primer toque agrega una entrada al historial, los siguientes la reemplazan
 const selMesa = m => { const h = '#salon/' + encodeURIComponent(m); if (route.v === 'salon' && route.id) location.replace(h); else location.hash = h; };
@@ -279,8 +281,7 @@ VIEWFN.salon = el => {
   const tot = sum(abiertas, o => orderCalc(o).total);
   const z = zonas[zonaSel];
   const tables = zonaTables(z, zonaSel, zonas);
-  let vista = salonVista || local.get('salonVista') || (innerWidth < 600 ? 'lista' : 'flat');
-  if (vista !== 'lista') vista = 'flat';   // el 3D ya no se usa: lo que tenía guardado como "3D" pasa al plano
+  const vista = 'flat';   // el salón es siempre el plano: ya no hay selector Plano/Lista (ni el 3D), lo que tenía guardado pasa al plano
   if (arRot == null) arRot = +local.get('arRot') || 0;
   const info = t => {
     const o = abiertas.find(x => x.mesa === t.n);
@@ -393,13 +394,11 @@ VIEWFN.salon = el => {
   if (!planEdit) {
     // ── salón con panel (como Fudo): el plano a la izquierda y, al elegir una mesa, su pedido a la derecha sin cambiar de pantalla ──
     const badges = zz => { const ts = zonaTables(zz, zonas.indexOf(zz), zonas), n = f => ts.filter(t => abiertas.some(o => o.mesa === t.n && f(o))).length, nb = n(o => o.cuenta), nu = n(o => !o.cuenta); return (nu ? `<i class="fb busy">${nu}</i>` : '') + (nb ? `<i class="fb bill">${nb}</i>` : ''); };
-    const zoneTabs = `<div class="fx-zones">${zonas.map((zz, i) => `<button class="fx-z ${i === zonaSel ? 'on' : ''}" data-z="${i}">${esc(zz.name)}${badges(zz)}</button>`).join('')}</div>`;
-    const vistas = `<div class="fx-vs">${[['flat', 'Plano'], ['lista', 'Lista']].map(([k, l]) => `<button class="${k === vista ? 'on' : ''}" data-vista="${k}">${l}</button>`).join('')}</div>`;
+    const zoneTabs = `<div class="fx-zones">${zonas.map((zz, i) => `<button class="fx-z ${i === zonaSel ? 'on' : ''}" data-z="${i}">${esc(zlabel(zz.name))}${badges(zz)}</button>`).join('')}</div>`;
     const gotoHtml = `<div class="fx-goto">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 16)}<input id="goto" placeholder="Ir a mesa" autocomplete="off" autocapitalize="characters" aria-label="Ir a mesa"></div>`;
-    const mapInner = `<div class="fx-zt">${placeBar || (vista === 'lista' ? '<span class="fx-zones"></span>' : zoneTabs)}${placeBar ? '' : `<div class="fx-zt-r">${L3 ? `<button type="button" class="fx-xm" title="${placeCtx ? 'Poner una mesa más donde quieras' : 'Armar una mesa más: separás una de las dobles'}" aria-label="Agregar una mesa">＋ Mesa</button>` : ''}${vistas}${can('stock') ? '<button type="button" class="fx-cfg" id="pedit" title="Configurar salas y mesas" aria-label="Configurar salas y mesas">≡</button>' : ''}</div>`}</div><div class="fx-plan${vista === 'flat' && realIn && !planEdit ? ' real' : ''}" data-keep="map">${main}</div>`;
+    const mapInner = `<div class="fx-zt">${placeBar || (vista === 'lista' ? '<span class="fx-zones"></span>' : zoneTabs)}${placeBar ? '' : `<div class="fx-zt-r">${L3 ? `<button type="button" class="fx-xm" title="${placeCtx ? 'Poner una mesa más donde quieras' : 'Armar una mesa más: separás una de las dobles'}" aria-label="Agregar una mesa">＋ Mesa</button>` : ''}${can('stock') ? '<button type="button" class="fx-cfg" id="pedit" title="Configurar salas y mesas" aria-label="Configurar salas y mesas">≡</button>' : ''}</div>`}</div><div class="fx-plan${vista === 'flat' && realIn && !planEdit ? ' real' : ''}" data-keep="map">${main}</div>`;
     const bindAll = () => {
       $$('[data-z]', el).forEach(b => b.onclick = () => { zonaSel = +b.dataset.z; render(); });
-      $$('[data-vista]', el).forEach(b => b.onclick = () => { salonVista = b.dataset.vista; local.set('salonVista', salonVista); render(); });
       $('#rot') && ($('#rot').onclick = () => { arRot = (arRot + 1) % 4; local.set('arRot', arRot); render(); });
       $('#pedit') && ($('#pedit').onclick = () => { planEdit = true; moving = null; render(); });
       const g = $('#goto');
@@ -856,7 +855,7 @@ function orderUI(el, o, P) {
   const ETAPA = { nuevo: 'Nuevo', cocina: 'En preparación', listo: 'Listo', camino: 'En camino', entregado: 'Entregado' };
   const fxHead = BOARD
     ? `<div class="fx-head ordh ${o.etapa === 'listo' ? 'free' : o.etapa === 'camino' ? 'bill' : 'busy'}"><button type="button" class="fx-back only-narrow" id="back" aria-label="${EXPR ? 'Volver a los productos' : 'Volver a los pedidos'}">${EXPR ? '‹ Productos' : '‹ Pedidos'}</button><b>${EXPR ? 'MOSTRADOR EXPRESS' : esc((o.canal || 'Pedido').toUpperCase())} #${esc(o.num)}</b><span class="fx-et">${esc(ETAPA[o.etapa || 'nuevo'] || '')}</span></div>`
-    : `<div class="fx-head ${stCls}"><button type="button" class="fx-back only-narrow" id="back" aria-label="Volver a las mesas">‹ Mesas</button><b>MESA ${esc(P ? P.mesa : '')}</b></div>`;
+    : `<div class="fx-head ${stCls}"><button type="button" class="fx-back only-narrow" id="back" aria-label="Volver a las mesas">‹ Mesas</button><b>Mesa ${esc(P ? P.mesa : '')}</b></div>`;
   const cli = o.cliente || {};
   const fxSaleHtml = () => `<div class="fx-sale"><b>VENTA ${esc(o.num)}</b><span class="fx-sp"></span>
       ${BOARD ? '' : `<button type="button" class="fx-ib ${o.cuenta ? 'on' : ''}" id="cuenta" title="Precuenta: pedir la cuenta" aria-label="Precuenta">✓</button>`}
