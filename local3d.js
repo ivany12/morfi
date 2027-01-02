@@ -34,9 +34,11 @@
 
   // qué mesas están armadas: { extra: origen }. Las que tienen una venta abierta se arman solas si falta (solo para dibujar)
   function armedMap(s, abiertas) {
-    const m = {}; (s.extras || []).forEach(e => { if (e && e.n && SOURCES.includes(e.from) && !Object.values(m).includes(e.from)) m[e.n] = e.from; });
+    // una 6 u 8 con lugar propio en el plano (px/py) no sale de separar una doble: no se arma
+    const lib = new Set(); (s.zonas || []).forEach(z => (z.tables || []).forEach(t => { if (t && typeof t.px === 'number' && typeof t.py === 'number') lib.add(String(t.n)); }));
+    const m = {}; (s.extras || []).forEach(e => { if (e && e.n && !lib.has(String(e.n)) && SOURCES.includes(e.from) && !Object.values(m).includes(e.from)) m[e.n] = e.from; });
     EXTRAS.forEach(n => {
-      if (m[n] || !(abiertas || []).some(o => o.mesa === n)) return;
+      if (m[n] || lib.has(n) || !(abiertas || []).some(o => o.mesa === n)) return;
       const f = SOURCES.find(x => !Object.values(m).includes(x)); if (f) m[n] = f;
     });
     return m;
@@ -446,11 +448,13 @@
   // Devuelve { T: { mesa: {x0,x1,y0,y1} }, B: [bancos], C: [{ x, y, f, c }] } (f = hacia dónde mira la silla, c = 'y' amarilla / 'k' negra).
   function plan(armed) {
     const T = {}, B = [], C = [], CH = .42, has = (r, a, b) => Math.max(0, Math.min(r.x1, a + CH / 2) - Math.max(r.x0, a - CH / 2)) * Math.max(0, Math.min(r.y1, b + CH / 2) - Math.max(r.y0, b - CH / 2));
-    const bench = (x0, x1, y0, y1) => B.push({ x0, x1, y0, y1 }), chair = (x, y, f, c) => C.push({ x, y, f, c });
+    let cur = null;   // mesa a la que pertenecen los bancos y sillas que se van sumando (el plano los mueve juntos)
+    const bench = (x0, x1, y0, y1) => B.push({ x0, x1, y0, y1, g: cur }), chair = (x, y, f, c) => C.push({ x, y, f, c, g: cur });
     const exOf = n => Object.keys(armed || {}).find(e => armed[e] === n) || null;
     // 1 y 2: contra la pared derecha, con banco de madera de ese lado y una silla por cuadrada del lado del pasillo. 19: contra la izquierda, con sillas en el pasillo y en las puntas
     Object.entries(DBL).forEach(([n, [side, y0]]) => {
       if (n === '3') return;
+      cur = n;
       const ex = exOf(n), R = side === 'R', x0 = R ? W - 1.0 : .12, x1 = x0 + SQ, split = !!ex;
       const A = { x0, x1, y0, y1: y0 + SQ }, Bb = split ? { x0, x1, y0: y0 + SQ + GAP, y1: y0 + 2 * SQ + GAP } : null, J = { x0, x1, y0, y1: y0 + 2 * SQ };
       if (split) { T[n] = A; T[ex] = Bb; } else T[n] = J;
@@ -465,17 +469,18 @@
     });
     // 3: horizontal, contra la pared del fondo: banco de madera contra esa pared y dos sillas del lado del salón
     {
+      cur = '3';
       const ex = exOf('3'), xr = W - .3, y0 = L - 1.0, y1 = y0 + SQ, split = !!ex;
       const J = { x0: xr - 2 * SQ, x1: xr, y0, y1 }, Bb = { x0: xr - SQ, x1: xr, y0, y1 }, A = { x0: xr - 2 * SQ - GAP, x1: xr - SQ - GAP, y0, y1 };
       if (split) { T['3'] = A; T[ex] = Bb; bench(A.x0 - .05, A.x1 + .05, L - .38, L - .02); bench(Bb.x0 - .05, Bb.x1 + .05, L - .38, L - .02); chair((A.x0 + A.x1) / 2, y0 - .3, [0, 1], 'y'); chair((Bb.x0 + Bb.x1) / 2, y0 - .3, [0, 1], 'k'); }
       else { T['3'] = J; bench(J.x0 - .05, J.x1 + .05, L - .38, L - .02); chair(J.x0 + SQ / 2, y0 - .3, [0, 1], 'y'); chair(J.x0 + 1.5 * SQ, y0 - .3, [0, 1], 'k'); }
     }
     // 4: rectangular, con banco del lado de la 7 y dos sillas del lado del salón
-    T['4'] = { x0: 1.15, x1: 1.85, y0: .95, y1: 2.2 }; bench(.78, 1.12, .85, 2.25); chair(2.1, 1.3, [-1, 0], 'k'); chair(2.1, 1.85, [-1, 0], 'k');
+    cur = '4'; T['4'] = { x0: 1.15, x1: 1.85, y0: .95, y1: 2.2 }; bench(.78, 1.12, .85, 2.25); chair(2.1, 1.3, [-1, 0], 'k'); chair(2.1, 1.85, [-1, 0], 'k');
     // 7: chica, contra los azulejos, con una silla en cada punta
-    T['7'] = { x0: .12, x1: .72, y0: 1.15, y1: 1.95 }; chair(.42, .85, [0, 1], 'k'); chair(.42, 2.25, [0, -1], 'k');
+    cur = '7'; T['7'] = { x0: .12, x1: .72, y0: 1.15, y1: 1.95 }; chair(.42, .85, [0, 1], 'k'); chair(.42, 2.25, [0, -1], 'k');
     // 5: cuadrada, frente a la exhibidora
-    T['5'] = { x0: 1.45, x1: 2.15, y0: 3.05, y1: 3.75 }; chair(1.8, 4.0, [0, -1], 'y'); chair(1.8, 2.8, [0, 1], 'k');
+    cur = '5'; T['5'] = { x0: 1.45, x1: 2.15, y0: 3.05, y1: 3.75 }; chair(1.8, 4.0, [0, -1], 'y'); chair(1.8, 2.8, [0, 1], 'k');
     // una silla que cae encima de una mesa, o encima de otra silla ya puesta, no se dibuja
     const ok = [];
     C.forEach(c => { if (Object.values(T).some(r => has(r, c.x, c.y) > .25 * CH * CH) || ok.some(o => Math.abs(o.x - c.x) < CH * .7 && Math.abs(o.y - c.y) < CH * .7)) return; ok.push(c); });

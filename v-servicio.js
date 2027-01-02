@@ -7,7 +7,14 @@ let zonaSel = 0, planEdit = false, moving = null, salonVista = null, arRot = nul
 const selMesa = m => { const h = '#salon/' + encodeURIComponent(m); if (route.v === 'salon' && route.id) location.replace(h); else location.hash = h; };
 // Mesas extra (la 6 y la 8): no existen hasta que se separa una de las dobles (1, 2, 3 o 19). Se guarda en settings.extras = [{ n, from }]
 const l3On = () => window.Local3D && Local3D.usable(settings().zonas) ? Local3D : null;
-const ghostN = n => { const L = l3On(); if (!L || !L.EXTRAS.includes(n)) return false; return !L.armedMap(settings(), DB.list('orders').filter(o => o.estado === 'abierta' && o.tipo === 'mesa'))[n]; };
+/* Mesas con lugar propio: se ponen tocando el plano donde van (la 6, la 8 u otra). Se guardan en la mesa de la zona: px/py = centro en metros del local,
+   pf = 'sq' cuadrada / 'rd' redonda / 'lg' larga (dos juntas), po = 'v' | 'h' (solo la larga), lib = 1 si se creó así. */
+let placing = null, planLoose = new Set();
+const isFreeT = t => !!t && typeof t.px === 'number' && typeof t.py === 'number';
+const freeTable = n => { const s = settings(); for (let i = 0; i < s.zonas.length; i++) { const t = zonaTables(s.zonas[i], i, s.zonas).find(x => x.n === n && isFreeT(x)); if (t) return t; } return null; };
+const freeRect = t => { const lg = t.pf === 'lg', hz = lg && t.po === 'h', w = hz ? 1.4 : .7, d = lg && !hz ? 1.4 : .7; return { x0: t.px - w / 2, x1: t.px + w / 2, y0: t.py - d / 2, y1: t.py + d / 2 }; };
+const openMesas = () => DB.list('orders').filter(o => o.estado === 'abierta' && o.tipo === 'mesa');
+const ghostN = n => { const L = l3On(); if (!L || !L.EXTRAS.includes(n) || freeTable(n)) return false; return !L.armedMap(settings(), openMesas())[n]; };
 const pickMesa = m => ghostN(m) ? armExtra(m) : selMesa(m);
 // vista 3D desde la caja: arrastrar o tocar las flechas gira la cámara sin rearmar el salón entero
 let l3Draw = () => { }, l3Raf = 0;
@@ -37,7 +44,8 @@ function camBind(el) {
 function armExtra(want) {
   const L = l3On(); if (!L) return;
   const ab = DB.list('orders').filter(o => o.estado === 'abierta' && o.tipo === 'mesa'), armed = L.armedMap(settings(), ab);
-  const n = want && L.EXTRAS.includes(want) && !armed[want] ? want : L.EXTRAS.find(e => !armed[e]);
+  const libre = e => !armed[e] && !freeTable(e);
+  const n = want && L.EXTRAS.includes(want) && libre(want) ? want : L.EXTRAS.find(libre);
   if (!n) return toast('Ya están armadas la ' + L.EXTRAS.join(' y la '), 1);
   const srcs = L.SOURCES.filter(x => !Object.values(armed).includes(x)).sort((a, b) => ab.some(o => o.mesa === a) - ab.some(o => o.mesa === b));
   if (!srcs.length) return toast('No queda ninguna mesa doble para separar', 1);
@@ -55,6 +63,109 @@ function joinExtra(n) {
   const e = (settings().extras || []).find(x => x.n === n); if (!e) return;
   DB.put('settings', { ...settings(), id: 'main', extras: settings().extras.filter(x => x.n !== n) });
   toast(`Mesa ${n} juntada de nuevo con la ${e.from}`); go('salon');
+}
+// sugerencia de número para una mesa nueva: la 6 o la 8 si están libres; si no, el que sigue
+function suggestN() {
+  const L = l3On(), s = settings(), armed = L ? L.armedMap(s, openMesas()) : {};
+  const ex = L && L.EXTRAS.find(e => !armed[e] && !freeTable(e)); if (ex) return ex;
+  const nums = allTables(s).map(n => parseInt(n, 10)).filter(n => !isNaN(n));
+  return String((nums.length ? Math.max(...nums) : 0) + 1);
+}
+const startPlacing = o => { placing = { n: suggestN(), pf: 'sq', po: 'v', pos: null, z: zonaSel, moving: false, ...o }; render(); };
+const zonasEditables = () => { const s = settings(); return s.zonas.map((zz, i) => ({ name: zz.name, cols: zz.cols, rows: zz.rows, tables: zonaTables(zz, i, s.zonas).map(t => ({ ...t })) })); };
+const saveZonasNow = nz => DB.put('settings', { ...settings(), id: 'main', zonas: nz });
+// deja la mesa n en el lugar elegido (la crea si no existe); devuelve false si algo no cierra
+function putFree(n, zi, pos, pf, po, moving) {
+  const L = l3On(), armed = L ? L.armedMap(settings(), openMesas()) : {}, nz = zonasEditables(), z = nz[zi];
+  if (!n) { toast('Poné el número de la mesa', 1); return false; }
+  const rec = nz.flatMap(x => x.tables).find(t => t.n === n), enZona = !!rec && z.tables.includes(rec);
+  if (!moving && rec && !(enZona && L && L.EXTRAS.includes(n) && !armed[n] && !isFreeT(rec))) { toast(armed[n] ? `La mesa ${n} ya está armada (separada de una doble)` : `Ya existe la mesa ${n}`, 1); return false; }
+  const f = { px: +pos.x.toFixed(3), py: +pos.y.toFixed(3), pf, po };
+  if (rec) Object.assign(rec, f);
+  else { const r = z.tables.length ? Math.max(...z.tables.map(t => t.r)) + 1 : 0; z.tables.push({ n, r, c: 0, shape: pf === 'rd' ? 'rd' : 'sq', size: 'l', lib: 1, ...f }); }
+  saveZonasNow(nz); return true;
+}
+function quitFree(n) {
+  const t = freeTable(n); if (!t) return;
+  if (openMesas().some(o => o.mesa === n)) return toast(`La mesa ${n} tiene una venta abierta`, 1);
+  confirmBox(`¿Sacar la mesa ${n} del plano?`, () => {
+    const nz = zonasEditables();
+    nz.forEach(z => { z.tables = z.tables.filter(x => !(x.n === n && x.lib)); z.tables.forEach(x => { if (x.n === n) { delete x.px; delete x.py; delete x.pf; delete x.po; } }); });
+    saveZonasNow(nz); toast(`Mesa ${n} sacada del plano`); go('salon');
+  }, 'Sacar');
+}
+const canMoveT = n => !!freeTable(n) || planLoose.has(n);
+/* Plano de adentro: se reparte en toda la pantalla. Los elementos traen su lugar en metros (data-x/y/w/h, desde la esquina de arriba a la izquierda) y el grupo al que pertenecen
+   (una mesa con sus bancos y sillas). Las mesas se achican un poco (PHI) y cada grupo se corre según lo lejos que está del borde, así queda lugar libre entre una y otra. */
+let fplRO = null;
+const FPL_PHI = .88, FPL_KU = 2.4, FPL_KV = 1.7, FPL_M = .1, FPL_INF = .05;   // FPL_INF: cuánto más grande se dibuja cada mesa que su medida real
+function layoutFpl(stage) {
+  const Rw = stage.clientWidth, Rh = stage.clientHeight, uw = +stage.dataset.uw, vh = +stage.dataset.vh;
+  if (!Rw || !Rh || !uw || !vh) return;
+  const els = [...stage.querySelectorAll('[data-g]')], G = {};
+  els.forEach(e => {
+    const x = +e.dataset.x, y = +e.dataset.y, g = G[e.dataset.g] || (G[e.dataset.g] = { l: 1e9, t: 1e9, r: -1e9, b: -1e9 });
+    g.l = Math.min(g.l, x); g.t = Math.min(g.t, y); g.r = Math.max(g.r, x + +e.dataset.w); g.b = Math.max(g.b, y + +e.dataset.h);
+  });
+  const s = Math.min(Rw / uw, Rh / vh) * FPL_PHI, Wm = Rw / s, Hm = Rh / s;
+  let ku = Infinity, kv = Infinity;
+  Object.values(G).forEach(g => { if (g.l > .3) ku = Math.min(ku, (Wm - FPL_M - g.r) / g.l); if (g.t > .3) kv = Math.min(kv, (Hm - FPL_M - g.b) / g.t); });
+  ku = 1 + Math.min(FPL_KU - 1, Math.max(0, isFinite(ku) ? ku : 0)); kv = 1 + Math.min(FPL_KV - 1, Math.max(0, isFinite(kv) ? kv : 0));
+  const rects = [];
+  els.forEach(e => {
+    const g = G[e.dataset.g], x = +e.dataset.x + g.l * (ku - 1), y = +e.dataset.y + g.t * (kv - 1), w = +e.dataset.w, h = +e.dataset.h;
+    e.style.left = (x * s).toFixed(1) + 'px'; e.style.top = (y * s).toFixed(1) + 'px'; e.style.width = (w * s).toFixed(1) + 'px'; e.style.height = (h * s).toFixed(1) + 'px';
+    if (e.classList.contains('fm') || e.classList.contains('bn') || e.classList.contains('ch')) rects.push({ x0: x, x1: x + w, y0: y, y1: y + h });
+  });
+  stage.style.setProperty('--s', s.toFixed(3) + 'px');
+  stage._lay = { s, ku, kv, Wm, Hm, rects };
+  if (stage._after) stage._after();
+}
+// poner o mover una mesa en el plano: se toca o se arrastra; la mesa fantasma se pone roja si pisa otra mesa o un banco.
+// Se guarda el centro en metros del local (como si el plano no estuviera estirado), así la mesa queda entre las mismas vecinas aunque cambie el tamaño de pantalla.
+function bindPlace(el, C) {
+  const stage = $('.fpl', el), gh = stage && $('.gh', stage), ok = $('#plok', el), pn = $('#pln', el), hint = $('.pb-t span', el);
+  if (!stage || !gh || !ok || !stage._lay) return;
+  const dims = () => { const lg = placing.pf === 'lg', hz = lg && placing.po === 'h', g = 2 * FPL_INF; return { w: (hz ? 1.4 : .7) + g, h: (lg && !hz ? 1.4 : .7) + g }; };   // tal como se dibuja la mesa
+  const hit = (r, q) => r.x0 < q.x1 + .03 && r.x1 > q.x0 - .03 && r.y0 < q.y1 + .03 && r.y1 > q.y0 - .03;
+  const q5 = v => Math.round(v * 20) / 20;
+  // centro en metros del plano ya estirado (0,0 = esquina de arriba a la izquierda) <-> centro guardado (mundo: x hacia la pared de los bancos, y desde la puerta)
+  const toStage = p => { const { w, h } = dims(), L = stage._lay; return { cx: (-p.x - w / 2 - C.u0) * L.ku + w / 2, cy: (p.y - h / 2 - C.v0) * L.kv + h / 2 }; };
+  const toBase = c => { const { w, h } = dims(), L = stage._lay; return { x: +(-(C.u0 + (c.cx - w / 2) / L.ku + w / 2)).toFixed(3), y: +(C.v0 + (c.cy - h / 2) / L.kv + h / 2).toFixed(3) }; };
+  const fit = c => { const { w, h } = dims(), L = stage._lay; return { cx: Math.min(Math.max(q5(c.cx), w / 2 + .05), L.Wm - w / 2 - .05), cy: Math.min(Math.max(q5(c.cy), h / 2 + .05), L.Hm - h / 2 - .05) }; };
+  const bad = c => { const { w, h } = dims(), r = { x0: c.cx - w / 2, x1: c.cx + w / 2, y0: c.cy - h / 2, y1: c.cy + h / 2 }; return stage._lay.rects.some(q => hit(r, q)); };
+  const draw = c => {
+    if (!c) { gh.hidden = true; ok.disabled = true; return; }
+    const { w, h } = dims(), s = stage._lay.s, inv = bad(c);
+    gh.hidden = false; gh.classList.toggle('bad', inv);
+    gh.style.left = ((c.cx - w / 2) * s).toFixed(1) + 'px'; gh.style.top = ((c.cy - h / 2) * s).toFixed(1) + 'px'; gh.style.width = (w * s).toFixed(1) + 'px'; gh.style.height = (h * s).toFixed(1) + 'px';
+    ok.disabled = inv || !placing.pos;
+  };
+  const at = e => { const R = stage.getBoundingClientRect(), s = stage._lay.s; return fit({ cx: (e.clientX - R.left) / s, cy: (e.clientY - R.top) / s }); };
+  const num = () => pn ? pn.value.trim().toUpperCase() : placing.n;
+  if (placing.pos) placing.pos = toBase(fit(toStage(placing.pos)));
+  const redraw = () => draw(placing.pos ? toStage(placing.pos) : null);
+  stage._after = redraw; redraw();
+  let drag = false;
+  stage.onpointerdown = e => { if (e.button) return; drag = true; try { stage.setPointerCapture(e.pointerId); } catch { } const c = at(e); placing.pos = toBase(c); hint.textContent = 'Arrastrá para ajustar el lugar'; draw(c); };
+  stage.onpointermove = e => { if (drag) { const c = at(e); placing.pos = toBase(c); draw(c); } else if (!placing.pos && e.pointerType === 'mouse') draw(at(e)); };
+  stage.onpointerup = stage.onpointercancel = () => { drag = false; };
+  stage.onpointerleave = () => { if (!drag && !placing.pos) draw(null); };
+  if (pn) {
+    pn.oninput = () => { placing.n = num(); $('b', gh).textContent = placing.n; };
+    pn.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (!ok.disabled) ok.click(); } };
+  }
+  $$('[data-pf]', el).forEach(b => b.onclick = () => { placing.n = num(); placing.pf = b.dataset.pf; render(); });
+  if ($('#plrot', el)) $('#plrot', el).onclick = () => { placing.n = num(); placing.po = placing.po === 'h' ? 'v' : 'h'; render(); };
+  if ($('#plsplit', el)) $('#plsplit', el).onclick = () => { placing = null; render(); armExtra(); };
+  $('#plx', el).onclick = () => { placing = null; render(); };
+  ok.onclick = () => {
+    if (ok.disabled || !placing.pos) return;
+    const n = placing.moving ? placing.n : num(), mv = placing.moving;
+    if (!putFree(n, placing.z, placing.pos, placing.pf, placing.po, mv)) return;
+    placing = null; toast(mv ? `Mesa ${n} movida` : `Mesa ${n} puesta en el plano`);
+    if (mv) render(); else selMesa(n);
+  };
 }
 const virtualMesa = (m, r) => ({ id: '', estado: 'abierta', tipo: 'mesa', canal: 'Salón', mesa: m, pax: r ? +r.pax || 0 : 0, mozo: ME.name, por: ME.name, items: [], pagos: [], creado: Date.now(), num: '', cliente: r && r.nombre ? { nombre: r.nombre, tel: r.tel || '' } : null, ...(r ? { resId: r.id } : {}) });
 const shade = (hex, f) => '#' + [1, 3, 5].map(i => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f))).toString(16).padStart(2, '0')).join('');
@@ -170,8 +281,13 @@ VIEWFN.salon = el => {
   const armed = L3 ? L3.armedMap(s, abiertas) : {};
   const real3d = !!L3 && tables.some(t => L3.placed(t.n));
   // plano real de adentro: cada mesa en su lugar (las extra 6 y 8 solo aparecen si se separó una doble); si falta alguna, se usa la grilla
-  const PL = L3 ? L3.plan(armed) : null, RP = PL ? PL.T : {}, vis = tables.filter(t => !(L3 && L3.EXTRAS.includes(t.n) && !armed[t.n]));
-  const realIn = !!L3 && vis.length > 0 && vis.every(t => RP[t.n]);
+  // las mesas con lugar propio (px/py) se ven donde las puso; las que no tienen lugar en el plano se acomodan en el espacio libre
+  const PL = L3 ? L3.plan(armed) : null, RP = PL ? PL.T : {};
+  if (placing && (placing.z !== zonaSel || vista !== 'flat')) placing = null;
+  const vis = tables.filter(t => (isFreeT(t) || !(L3 && L3.EXTRAS.includes(t.n) && !armed[t.n])) && !(placing && placing.moving && placing.n === t.n));
+  const realIn = !!L3 && vis.some(t => RP[t.n] && !isFreeT(t));
+  if (!realIn) placing = null;
+  let placeCtx = null, placeBar = '';
   let main = '';
   if (planEdit) {
     const cols = Math.max(1, z.cols || 0, ...tables.map(t => t.c + 1)) + 1, rows = Math.max(1, z.rows || 0, ...tables.map(t => t.r + 1)) + 1;
@@ -182,30 +298,48 @@ VIEWFN.salon = el => {
   } else if (vista === 'flat') {
     if (!tables.length) main = empty('Esta zona no tiene mesas', can('stock') ? 'Tocá “Editar plano” para armarla.' : '');
     else if (realIn) {
-      // ADENTRO: las mesas con sus bancos de madera y sillas, donde están de verdad, ocupando toda la pantalla; sin heladera, mostrador ni 3D.
-      // Orientación pedida por Ivan: la puerta arriba y la pared de las mesas 1, 2 y 3 a la izquierda, con las tres en vertical pegadas a ese borde
-      const pad = .1, inf = .05, CH = PL.CH, Q = vis.map(t => ({ t, q: RP[t.n] }));
+      // ADENTRO: las mesas con sus bancos de madera y sillas, en su lugar de verdad, ocupando toda la pantalla; sin heladera, mostrador ni 3D.
+      // Orientación pedida por Ivan: la puerta arriba y la pared de las mesas 1, 2 y 3 a la izquierda, con las tres en vertical pegadas a ese borde.
+      // El plano se estira para usar toda la pantalla: cada mesa con sus bancos y sillas se corre junta y queda lugar entre una y otra (layoutFpl).
+      const pad = .1, inf = FPL_INF, CH = PL.CH, f3 = v => +v.toFixed(3);
       const SC = r => ({ u0: -r.x1, u1: -r.x0, v0: r.y0, v1: r.y1 });   // metros del local -> ejes de la pantalla (u: derecha, v: abajo)
       const chR = c => ({ x0: c.x - CH / 2, x1: c.x + CH / 2, y0: c.y - CH / 2, y1: c.y + CH / 2 });
-      const all = Q.map(o => SC(o.q)).concat(PL.B.map(SC), PL.C.map(c => SC(chR(c))));
+      const place = {}, sueltas = [];
+      vis.forEach(t => { const r = isFreeT(t) ? freeRect(t) : RP[t.n]; if (r) place[t.n] = r; else sueltas.push(t); });
+      const fijo = Object.keys(place).filter(n => !isFreeT(tables.find(t => t.n === n))).map(n => SC(place[n])).concat(PL.B.map(SC), PL.C.map(c => SC(chR(c))));
+      const bu1 = Math.max(...fijo.map(r => r.u1)), bv0 = Math.min(...fijo.map(r => r.v0));
+      // mesas que todavía no tienen lugar: quedan a la derecha, de a dos por fila, hasta que las muevas
+      sueltas.forEach((t, k) => { const a = bu1 + .45 + (k % 2) * .95, b = bv0 + .3 + Math.floor(k / 2) * .95; place[t.n] = { x0: -(a + .7), x1: -a, y0: b, y1: b + .7 }; });
+      planLoose = new Set(sueltas.map(t => t.n));
+      const all = Object.values(place).map(SC).concat(PL.B.map(SC), PL.C.map(c => SC(chR(c))));
       const u0 = Math.min(...all.map(r => r.u0)) - pad, u1 = Math.max(...all.map(r => r.u1)) + pad, v0 = Math.min(...all.map(r => r.v0)) - pad, v1 = Math.max(...all.map(r => r.v1)) + pad;
-      const pc = v => v.toFixed(3) + '%', box = (r, g = 0) => { const q = SC(r); return `left:${pc((q.u0 - g - u0) / (u1 - u0) * 100)};top:${pc((q.v0 - g - v0) / (v1 - v0) * 100)};width:${pc((q.u1 - q.u0 + 2 * g) / (u1 - u0) * 100)};height:${pc((q.v1 - q.v0 + 2 * g) / (v1 - v0) * 100)}`; };
-      const bancos = PL.B.map(r => `<i class="bn ${SC(r).u1 - SC(r).u0 > SC(r).v1 - SC(r).v0 ? 'h' : 'v'}" style="${box(r)}"></i>`).join('');
+      // cada mesa fija se mueve junto con sus bancos y sillas (la 6 u 8 separada, con la doble de la que salió); las mesas con lugar propio van solas
+      const gT = t => isFreeT(t) || !RP[t.n] ? 'f' + t.n : 'g' + (armed[t.n] || t.n);
+      const at = (r, g, gap = 0) => { const q = SC(r); return `data-g="${esc(g)}" data-x="${f3(q.u0 - gap - u0)}" data-y="${f3(q.v0 - gap - v0)}" data-w="${f3(q.u1 - q.u0 + 2 * gap)}" data-h="${f3(q.v1 - q.v0 + 2 * gap)}"`; };
+      const bancos = PL.B.map(r => `<i class="bn ${SC(r).u1 - SC(r).u0 > SC(r).v1 - SC(r).v0 ? 'h' : 'v'}" ${at(r, 'g' + r.g)}></i>`).join('');
       // el respaldo queda del lado contrario a la mesa
-      const sillas = PL.C.map(c => { const fx = -c.f[0], fy = c.f[1], b = Math.abs(fx) > Math.abs(fy) ? (fx > 0 ? 'l' : 'r') : (fy > 0 ? 't' : 'b'); return `<i class="ch ${c.c}" data-b="${b}" style="${box(chR(c))}"></i>`; }).join('');
-      const ar = (u1 - u0) / (v1 - v0);
-      main = `<div class="fpl" role="group" aria-label="Mesas de adentro" style="--a0:${(ar * .8).toFixed(3)};--a1:${(ar * 1.25).toFixed(3)};--ar:${ar.toFixed(3)}">${bancos}${sillas}${Q.map(({ t, q }) => {
-        const I = info(t);
+      const sillas = PL.C.map(c => { const fx = -c.f[0], fy = c.f[1], b = Math.abs(fx) > Math.abs(fy) ? (fx > 0 ? 'l' : 'r') : (fy > 0 ? 't' : 'b'); return `<i class="ch ${c.c}" data-b="${b}" ${at(chR(c), 'g' + c.g)}></i>`; }).join('');
+      const mesasH = vis.map(t => {
+        const q = place[t.n], I = info(t);
         const sub = I.st === 'busy' || I.st === 'bill' ? `<span class="fw">${esc(I.o.mozo || I.o.por || '')}</span>${I.o.pax ? `<i class="fp" title="Personas">${I.o.pax}</i>` : ''}` : I.st === 'res' ? `<span class="fw">${esc(I.r.hora)}</span>` : '';
-        return `<button class="fm ${I.st}${Math.min(q.x1 - q.x0, q.y1 - q.y0) < .65 ? ' sm' : ''}${selT === t.n ? ' sel' : ''}" data-m="${esc(t.n)}" style="${box(q, inf)}" aria-label="Mesa ${esc(t.n)}"><b>${esc(t.n)}</b>${sub}</button>`;
-      }).join('')}</div>`;
+        return `<button class="fm ${I.st}${t.pf === 'rd' ? ' rd' : ''}${Math.min(q.x1 - q.x0, q.y1 - q.y0) < .65 ? ' sm' : ''}${selT === t.n ? ' sel' : ''}" data-m="${esc(t.n)}" ${at(q, gT(t), inf)} aria-label="Mesa ${esc(t.n)}"><b>${esc(t.n)}</b>${sub}</button>`;
+      }).join('');
+      placeCtx = { u0, v0 };
+      const PF = [['sq', 'Cuadrada'], ['rd', 'Redonda'], ['lg', 'Larga']];
+      // mientras se pone una mesa, los controles reemplazan a las solapas de arriba: el plano no cambia de tamaño
+      placeBar = placing ? `<div class="fx-pl" role="group" aria-label="Poner una mesa">
+        <div class="pb-t"><b>${placing.moving ? 'Mover la mesa ' + esc(placing.n) : 'Mesa nueva'}</b><span>${placing.pos ? 'Arrastrá para ajustar el lugar' : 'Tocá en el plano dónde va'}</span></div>
+        ${placing.moving ? '' : `<label class="pb-n">N° <input id="pln" value="${esc(placing.n)}" maxlength="6" autocomplete="off" autocapitalize="characters" aria-label="Número de la mesa"></label>`}
+        <div class="pb-f" role="group" aria-label="Forma">${PF.map(([k, l]) => `<button type="button" class="${placing.pf === k ? 'on' : ''}" data-pf="${k}">${l}</button>`).join('')}${placing.pf === 'lg' ? '<button type="button" id="plrot" title="Girar la mesa" aria-label="Girar la mesa">↻</button>' : ''}</div>
+        <div class="pb-a">${placing.moving || !(L3 && L3.SOURCES.length) ? '' : '<button type="button" class="pb-l" id="plsplit">Separar una doble</button>'}<button type="button" class="btn ghost" id="plx">Cancelar</button><button type="button" class="btn pri" id="plok" disabled>Poner acá</button></div></div>` : '';
+      main = `<div class="fpl${placing ? ' placing' : ''}" role="group" aria-label="Mesas de adentro" data-uw="${f3(u1 - u0)}" data-vh="${f3(v1 - v0)}">${bancos}${sillas}${mesasH}${placing ? `<i class="gh${placing.pf === 'rd' ? ' rd' : ''}" hidden><b>${esc(placing.n)}</b></i>` : ''}</div>`;
     } else {
       // plano plano, como en Fudo: cada mesa en su lugar, roja si está ocupada y verde si está libre; la elegida lleva un aro amarillo
       const rs = [...new Set(tables.map(t => t.r))].sort((a, b) => a - b), cs = [...new Set(tables.map(t => t.c))].sort((a, b) => a - b);
       main = `<div class="flat" style="--c:${cs.length};--r:${rs.length}">${tables.map(t => {
         const I = info(t);
         const sub = I.st === 'busy' || I.st === 'bill' ? `<span class="fw">${esc(I.o.mozo || I.o.por || '')}</span>${I.o.pax ? `<i class="fp" title="Personas">${I.o.pax}</i>` : ''}` : I.st === 'res' ? `<span class="fw">${esc(I.r.hora)}</span>` : '';
-        const gh = !!L3 && L3.EXTRAS.includes(t.n) && !armed[t.n];
+        const gh = !!L3 && L3.EXTRAS.includes(t.n) && !armed[t.n] && !isFreeT(t);
         return `<button class="fm ${I.st}${gh ? ' ghost' : ''}${t.shape === 'rd' ? ' rd' : ''}${t.size === 's' ? ' sm' : ''}${selT === t.n ? ' sel' : ''}" data-m="${esc(t.n)}" style="grid-row:${rs.indexOf(t.r) + 1};grid-column:${cs.indexOf(t.c) + 1}" aria-label="Mesa ${esc(t.n)}${gh ? ' (sin armar)' : ''}"><b>${esc(t.n)}</b>${gh ? '<span class="fw">＋ armar</span>' : sub}</button>`;
       }).join('')}</div>`;
     }
@@ -237,7 +371,7 @@ VIEWFN.salon = el => {
         <div class="legend"><span><i class="lg free"></i>Libre</span><span><i class="lg busy"></i>Ocupada</span><span><i class="lg bill"></i>Pidió la cuenta</span><span><i class="lg res"></i>Reservada</span><span>Aro rojo: más de 45 min</span></div>`;
     }
   } else {
-    const lst = zonas.flatMap((zz, zi) => zonaTables(zz, zi, zonas).filter(t => !(L3 && L3.EXTRAS.includes(t.n) && !armed[t.n])).map(t => ({ t, zn: zz.name, I: info(t) })))
+    const lst = zonas.flatMap((zz, zi) => zonaTables(zz, zi, zonas).filter(t => isFreeT(t) || !(L3 && L3.EXTRAS.includes(t.n) && !armed[t.n])).map(t => ({ t, zn: zz.name, I: info(t) })))
       .sort((a, b) => (a.I.st === 'free') - (b.I.st === 'free') || String(a.t.n).localeCompare(String(b.t.n), 'es', { numeric: true }));
     const EST = { free: 'Libre', busy: 'Ocupada', bill: 'Pidió la cuenta', res: 'Reservada' };
     main = `<div class="tbl-wrap"><table class="tbl click vlist"><tr><th>Mesa</th><th>Zona</th><th>Estado</th><th class="hide-m">Mozo</th><th class="r hide-m">Pers.</th><th class="r">Tiempo</th><th class="r">Total</th></tr>
@@ -249,7 +383,7 @@ VIEWFN.salon = el => {
     const zoneTabs = `<div class="fx-zones">${zonas.map((zz, i) => `<button class="fx-z ${i === zonaSel ? 'on' : ''}" data-z="${i}">${esc(zz.name)}${badges(zz)}</button>`).join('')}</div>`;
     const vistas = `<div class="fx-vs">${[['flat', 'Plano'], ['lista', 'Lista']].map(([k, l]) => `<button class="${k === vista ? 'on' : ''}" data-vista="${k}">${l}</button>`).join('')}</div>`;
     const gotoHtml = `<div class="fx-goto">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 16)}<input id="goto" placeholder="Ir a mesa" autocomplete="off" autocapitalize="characters" aria-label="Ir a mesa"></div>`;
-    const mapInner = `<div class="fx-zt">${vista === 'lista' ? '<span class="fx-zones"></span>' : zoneTabs}<div class="fx-zt-r">${L3 ? '<button type="button" class="fx-xm" title="Armar una mesa más: separás una de las dobles" aria-label="Armar una mesa más">＋ Mesa</button>' : ''}${vistas}${can('stock') ? '<button type="button" class="fx-cfg" id="pedit" title="Configurar salas y mesas" aria-label="Configurar salas y mesas">≡</button>' : ''}</div></div><div class="fx-plan${vista === 'flat' && realIn && !planEdit ? ' real' : ''}" data-keep="map">${main}</div>`;
+    const mapInner = `<div class="fx-zt">${placeBar || (vista === 'lista' ? '<span class="fx-zones"></span>' : zoneTabs)}${placeBar ? '' : `<div class="fx-zt-r">${L3 ? `<button type="button" class="fx-xm" title="${placeCtx ? 'Poner una mesa más donde quieras' : 'Armar una mesa más: separás una de las dobles'}" aria-label="Agregar una mesa">＋ Mesa</button>` : ''}${vistas}${can('stock') ? '<button type="button" class="fx-cfg" id="pedit" title="Configurar salas y mesas" aria-label="Configurar salas y mesas">≡</button>' : ''}</div>`}</div><div class="fx-plan${vista === 'flat' && realIn && !planEdit ? ' real' : ''}" data-keep="map">${main}</div>`;
     const bindAll = () => {
       $$('[data-z]', el).forEach(b => b.onclick = () => { zonaSel = +b.dataset.z; render(); });
       $$('[data-vista]', el).forEach(b => b.onclick = () => { salonVista = b.dataset.vista; local.set('salonVista', salonVista); render(); });
@@ -263,8 +397,15 @@ VIEWFN.salon = el => {
         if (t == null) return toast('No existe la mesa ' + g.value.trim(), 1);
         g.value = ''; pickMesa(t);
       };
-      $$('[data-m]', el).filter(b => !b.closest('#arw')).forEach(b => b.onclick = () => pickMesa(b.dataset.m));
-      $$('.fx-xm', el).forEach(b => b.onclick = () => armExtra());
+      $$('[data-m]', el).filter(b => !b.closest('#arw')).forEach(b => b.onclick = () => { if (!placing) pickMesa(b.dataset.m); });
+      // en el plano de adentro, "＋ Mesa" deja tocar dónde va la mesa nueva; en las otras zonas sigue separando una doble
+      $$('.fx-xm', el).forEach(b => b.onclick = () => { if (placeCtx && !placing) startPlacing(); else if (!placing) armExtra(); });
+      const fp = $('.fpl', el);
+      if (fp) {
+        layoutFpl(fp);
+        if (window.ResizeObserver) { if (fplRO) fplRO.disconnect(); fplRO = new ResizeObserver(() => layoutFpl(fp)); fplRO.observe(fp); }
+        if (placing && placeCtx) bindPlace(el, placeCtx);
+      }
       camBind(el);
     };
     if (selT == null) {
@@ -698,7 +839,7 @@ function orderUI(el, o, P) {
       <label><span>Cliente</span><input id="fcli" value="${esc(fxDraft.cli)}" maxlength="60" autocomplete="off"></label>
       <label><span>Camarero</span><select id="fmozo">${mozoOpts(fxDraft.mozo).map(n => `<option ${n === fxDraft.mozo ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <label><span>Comentario</span><textarea id="fnota" rows="2" maxlength="200">${esc(fxDraft.nota)}</textarea></label>
-      <button type="button" class="fx-open" id="fopen" ${+fxDraft.pax > 0 ? '' : 'disabled'}>Abrir mesa</button>${(settings().extras || []).find(x => x.n === P.mesa) ? `<button type="button" class="fx-join" id="fjoin">Juntar de nuevo con la mesa ${esc((settings().extras || []).find(x => x.n === P.mesa).from)}</button>` : ''}</form>`;
+      <button type="button" class="fx-open" id="fopen" ${+fxDraft.pax > 0 ? '' : 'disabled'}>Abrir mesa</button>${(settings().extras || []).find(x => x.n === P.mesa) ? `<button type="button" class="fx-join" id="fjoin">Juntar de nuevo con la mesa ${esc((settings().extras || []).find(x => x.n === P.mesa).from)}</button>` : ''}${canMoveT(P.mesa) ? `<button type="button" class="fx-join" id="fmove">Mover la mesa de lugar</button>${freeTable(P.mesa) ? '<button type="button" class="fx-join" id="fquit">Sacar la mesa del plano</button>' : ''}` : ''}</form>`;
   const ETAPA = { nuevo: 'Nuevo', cocina: 'En preparación', listo: 'Listo', camino: 'En camino', entregado: 'Entregado' };
   const fxHead = BOARD
     ? `<div class="fx-head ordh ${o.etapa === 'listo' ? 'free' : o.etapa === 'camino' ? 'bill' : 'busy'}"><button type="button" class="fx-back only-narrow" id="back" aria-label="${EXPR ? 'Volver a los productos' : 'Volver a los pedidos'}">${EXPR ? '‹ Productos' : '‹ Pedidos'}</button><b>${EXPR ? 'MOSTRADOR EXPRESS' : esc((o.canal || 'Pedido').toUpperCase())} #${esc(o.num)}</b><span class="fx-et">${esc(ETAPA[o.etapa || 'nuevo'] || '')}</span></div>`
@@ -790,6 +931,8 @@ function orderUI(el, o, P) {
   if (PANEL && !o.id) { // mesa libre: solo el formulario de apertura (no queda ningún pedido hasta tocar «Abrir mesa»)
     P.bindMap();
     $('#fjoin') && ($('#fjoin').onclick = () => joinExtra(P.mesa));
+    $('#fmove') && ($('#fmove').onclick = () => { const t = freeTable(P.mesa); startPlacing({ n: P.mesa, moving: true, pf: t && t.pf || 'sq', po: t && t.po || 'v', pos: t ? { x: t.px, y: t.py } : null }); });
+    $('#fquit') && ($('#fquit').onclick = () => quitFree(P.mesa));
     const fp = $('#fpax'), fo = $('#fopen');
     const setPax = v => { v = Math.max(0, Math.min(99, Math.round(+v || 0))); fxDraft.pax = v || ''; fp.value = v || ''; fo.disabled = !(v > 0); };
     fp.oninput = () => { fp.value = fp.value.replace(/\D/g, '').slice(0, 3); fxDraft.pax = fp.value; fo.disabled = !(+fp.value > 0); };
