@@ -1,5 +1,5 @@
 // Guarda la app para que abra sin internet
-const C = 'morfi-v7';
+const C = 'morfi-v8';
 const FILES = ['app.css', 'fonts/texgyreheros-regular.woff2', 'fonts/texgyreheros-bold.woff2', 'fonts/texgyreheroscn-regular.woff2', 'fonts/texgyreheroscn-bold.woff2', 'hv.woff2', './', 'index.html', 'carta.html', 'config.js', 'geo.js', 'core.js', 'local3d.js', 'v-servicio.js', 'v-gestion.js', 'v-admin.js', 'v-gente.js', 'templates.js', 'seed.js', 'cloud.js', 'manifest.json', 'icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

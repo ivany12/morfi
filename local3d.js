@@ -440,5 +440,47 @@
     return { vw, vh, svg, labels: lbls, n: tables.length, busy: tables.filter(t => t.I.st === 'busy' || t.I.st === 'bill').length };
   }
 
-  window.Local3D = { setCam: setOrbit, scene, armedMap, placed, usable, EXTRAS, SOURCES, DBL, HOME, TOP };
+  // Plano plano (sin 3D): mesas, bancos de madera y sillas de adentro, en metros (x = a lo ancho, y = desde la puerta).
+  // Medidas de la escena de arriba, salvo la 3: en el local real es horizontal, contra la pared del fondo (foto de la cámara, 28/12/2026).
+  // Las dobles (1, 2, 3, 19) son dos mesas cuadradas juntas; si se separan (settings.extras) quedan dos cuadradas.
+  // Devuelve { T: { mesa: {x0,x1,y0,y1} }, B: [bancos], C: [{ x, y, f, c }] } (f = hacia dónde mira la silla, c = 'y' amarilla / 'k' negra).
+  function plan(armed) {
+    const T = {}, B = [], C = [], CH = .42, has = (r, a, b) => Math.max(0, Math.min(r.x1, a + CH / 2) - Math.max(r.x0, a - CH / 2)) * Math.max(0, Math.min(r.y1, b + CH / 2) - Math.max(r.y0, b - CH / 2));
+    const bench = (x0, x1, y0, y1) => B.push({ x0, x1, y0, y1 }), chair = (x, y, f, c) => C.push({ x, y, f, c });
+    const exOf = n => Object.keys(armed || {}).find(e => armed[e] === n) || null;
+    // 1 y 2: contra la pared derecha, con banco de madera de ese lado y una silla por cuadrada del lado del pasillo. 19: contra la izquierda, con sillas en el pasillo y en las puntas
+    Object.entries(DBL).forEach(([n, [side, y0]]) => {
+      if (n === '3') return;
+      const ex = exOf(n), R = side === 'R', x0 = R ? W - 1.0 : .12, x1 = x0 + SQ, split = !!ex;
+      const A = { x0, x1, y0, y1: y0 + SQ }, Bb = split ? { x0, x1, y0: y0 + SQ + GAP, y1: y0 + 2 * SQ + GAP } : null, J = { x0, x1, y0, y1: y0 + 2 * SQ };
+      if (split) { T[n] = A; T[ex] = Bb; } else T[n] = J;
+      const yA = y0 + SQ / 2, yB = split ? Bb.y0 + SQ / 2 : y0 + 1.5 * SQ, end = split ? Bb.y1 : J.y1;
+      if (R) {
+        if (split) { bench(W - .38, W - .02, A.y0 - .05, A.y1 + .05); bench(W - .38, W - .02, Bb.y0 - .05, Bb.y1 + .05); } else bench(W - .38, W - .02, y0 - .05, J.y1 + .05);
+        chair(x0 - .3, yA, [1, 0], 'y'); chair(x0 - .3, yB, [1, 0], 'k');
+      } else {
+        chair(x1 + .3, yA, [-1, 0], 'k'); chair(x1 + .3, yB, [-1, 0], 'y');
+        chair((x0 + x1) / 2, y0 - .27, [0, 1], 'k'); chair((x0 + x1) / 2, end + .27, [0, -1], 'y');
+      }
+    });
+    // 3: horizontal, contra la pared del fondo: banco de madera contra esa pared y dos sillas del lado del salón
+    {
+      const ex = exOf('3'), xr = W - .3, y0 = L - 1.0, y1 = y0 + SQ, split = !!ex;
+      const J = { x0: xr - 2 * SQ, x1: xr, y0, y1 }, Bb = { x0: xr - SQ, x1: xr, y0, y1 }, A = { x0: xr - 2 * SQ - GAP, x1: xr - SQ - GAP, y0, y1 };
+      if (split) { T['3'] = A; T[ex] = Bb; bench(A.x0 - .05, A.x1 + .05, L - .38, L - .02); bench(Bb.x0 - .05, Bb.x1 + .05, L - .38, L - .02); chair((A.x0 + A.x1) / 2, y0 - .3, [0, 1], 'y'); chair((Bb.x0 + Bb.x1) / 2, y0 - .3, [0, 1], 'k'); }
+      else { T['3'] = J; bench(J.x0 - .05, J.x1 + .05, L - .38, L - .02); chair(J.x0 + SQ / 2, y0 - .3, [0, 1], 'y'); chair(J.x0 + 1.5 * SQ, y0 - .3, [0, 1], 'k'); }
+    }
+    // 4: rectangular, con banco del lado de la 7 y dos sillas del lado del salón
+    T['4'] = { x0: 1.15, x1: 1.85, y0: .95, y1: 2.2 }; bench(.78, 1.12, .85, 2.25); chair(2.1, 1.3, [-1, 0], 'k'); chair(2.1, 1.85, [-1, 0], 'k');
+    // 7: chica, contra los azulejos, con una silla en cada punta
+    T['7'] = { x0: .12, x1: .72, y0: 1.15, y1: 1.95 }; chair(.42, .85, [0, 1], 'k'); chair(.42, 2.25, [0, -1], 'k');
+    // 5: cuadrada, frente a la exhibidora
+    T['5'] = { x0: 1.45, x1: 2.15, y0: 3.05, y1: 3.75 }; chair(1.8, 4.0, [0, -1], 'y'); chair(1.8, 2.8, [0, 1], 'k');
+    // una silla que cae encima de una mesa, o encima de otra silla ya puesta, no se dibuja
+    const ok = [];
+    C.forEach(c => { if (Object.values(T).some(r => has(r, c.x, c.y) > .25 * CH * CH) || ok.some(o => Math.abs(o.x - c.x) < CH * .7 && Math.abs(o.y - c.y) < CH * .7)) return; ok.push(c); });
+    return { T, B, C: ok, CH };
+  }
+
+  window.Local3D = { setCam: setOrbit, scene, armedMap, placed, usable, plan, EXTRAS, SOURCES, DBL, HOME, TOP };
 })();

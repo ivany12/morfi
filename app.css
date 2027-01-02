@@ -657,6 +657,32 @@ tr.grp-h td{background:var(--bg3);padding:6px 12px;font-size:12px;text-transform
 .fx-cfg{width:38px;height:34px;border:0;background:rgba(0,0,0,.28);color:#fff;font-size:24px;border-radius:3px;cursor:pointer;line-height:1;padding:0}.fx-cfg:hover{background:rgba(0,0,0,.45)}
 .fx-plan{flex:1;min-height:0;overflow:auto;padding:16px 20px 28px}
 .fx-plan .legend{margin-top:6px}
+/* plano de adentro: solo las mesas en su lugar, ocupando todo el espacio que hay (sin muebles ni 3D) */
+.fx-plan.real{padding:10px 14px;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.fpl{position:relative;width:100%;max-height:100%;aspect-ratio:1.24}
+.fpl .fm{position:absolute;aspect-ratio:auto;width:auto;min-width:0;gap:2px;padding:2px 4px;border-radius:8px}
+.fpl .fm{z-index:2}
+/* bancos de madera (contra la pared) y sillas: el toque del local; solo la forma, sin más detalle */
+.fpl .bn{position:absolute;z-index:0;border-radius:3px;pointer-events:none;border:1px solid #0e0e10;background-color:#2a2a2e}
+.fpl .bn.v{background-image:repeating-linear-gradient(90deg,transparent 0 33%,rgba(255,255,255,.16) 33% 35%,transparent 35% 66%,rgba(255,255,255,.16) 66% 68%,transparent 68%)}
+.fpl .bn.h{background-image:repeating-linear-gradient(180deg,transparent 0 33%,rgba(255,255,255,.16) 33% 35%,transparent 35% 66%,rgba(255,255,255,.16) 66% 68%,transparent 68%)}
+.fpl .ch{position:absolute;z-index:1;border-radius:24%;pointer-events:none;border:1px solid rgba(0,0,0,.45)}
+.fpl .ch.y{background:#f1bb00;--bk:#b48b00}.fpl .ch.k{background:#2a2a2e;--bk:#68686f}
+.fpl .ch::after{content:"";position:absolute;background:var(--bk);border-radius:2px}
+.fpl .ch[data-b=l]::after{left:0;top:0;bottom:0;width:26%}.fpl .ch[data-b=r]::after{right:0;top:0;bottom:0;width:26%}
+.fpl .ch[data-b=t]::after{top:0;left:0;right:0;height:26%}.fpl .ch[data-b=b]::after{bottom:0;left:0;right:0;height:26%}
+[data-theme=dark] .fpl .bn{border-color:#555}[data-theme=dark] .fpl .ch.k{border-color:#777}
+.fpl .fm b{font-size:clamp(22px,3vw,48px)}
+.fpl .fm .fw{font-size:clamp(11px,1.15vw,17px)}
+@supports (width:1cqw){
+  .fx-plan.real{container-type:size}
+  .fpl{container-type:size;width:min(100cqw,calc(100cqh * var(--a1,1.55)));height:min(100cqh,calc(min(100cqw,100cqh * var(--a1,1.55)) / var(--a0,1)));max-height:none;aspect-ratio:auto}
+  .fpl .fm{border-radius:clamp(6px,1.4cqmin,14px)}
+  .fpl .fm b{font-size:clamp(22px,7.2cqmin,76px)}
+  .fpl .fm .fw{font-size:clamp(11px,2.3cqmin,20px)}
+  .fpl .fm.sm{gap:1px}.fpl .fm.sm b{font-size:clamp(18px,4.6cqmin,40px)}.fpl .fm.sm .fp{height:clamp(16px,2.8cqmin,22px);line-height:clamp(16px,2.8cqmin,22px);min-width:22px}
+  .fpl .fm .fp{min-width:clamp(24px,4cqmin,34px);height:clamp(18px,3.4cqmin,26px);line-height:clamp(18px,3.4cqmin,26px);font-size:clamp(11px,2.3cqmin,16px);border-radius:14px}
+}
 /* panel derecho */
 .fx-side{display:flex;flex-direction:column;min-height:0;min-width:0;background:#f6f6f6;border-left:1px solid #d6d6d6;color:#222;position:relative}
 [data-theme=dark] .fx-side{background:var(--bg2);border-color:var(--line2);color:var(--tx)}

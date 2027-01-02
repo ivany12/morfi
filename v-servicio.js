@@ -156,7 +156,7 @@ VIEWFN.salon = el => {
   const z = zonas[zonaSel];
   const tables = zonaTables(z, zonaSel, zonas);
   let vista = salonVista || local.get('salonVista') || (innerWidth < 600 ? 'lista' : 'flat');
-  if (vista !== 'lista' && vista !== 'local') vista = 'flat';
+  if (vista !== 'lista') vista = 'flat';   // el 3D ya no se usa: lo que tenía guardado como "3D" pasa al plano
   if (arRot == null) arRot = +local.get('arRot') || 0;
   const info = t => {
     const o = abiertas.find(x => x.mesa === t.n);
@@ -169,6 +169,9 @@ VIEWFN.salon = el => {
   const L3 = window.Local3D && Local3D.usable(zonas) ? Local3D : null;
   const armed = L3 ? L3.armedMap(s, abiertas) : {};
   const real3d = !!L3 && tables.some(t => L3.placed(t.n));
+  // plano real de adentro: cada mesa en su lugar (las extra 6 y 8 solo aparecen si se separó una doble); si falta alguna, se usa la grilla
+  const PL = L3 ? L3.plan(armed) : null, RP = PL ? PL.T : {}, vis = tables.filter(t => !(L3 && L3.EXTRAS.includes(t.n) && !armed[t.n]));
+  const realIn = !!L3 && vis.length > 0 && vis.every(t => RP[t.n]);
   let main = '';
   if (planEdit) {
     const cols = Math.max(1, z.cols || 0, ...tables.map(t => t.c + 1)) + 1, rows = Math.max(1, z.rows || 0, ...tables.map(t => t.r + 1)) + 1;
@@ -178,7 +181,25 @@ VIEWFN.salon = el => {
     main = `<div class="plano edit" style="--c:${cols};--r:${rows}">${tables.map(cell).join('')}${empties.join('')}</div>`;
   } else if (vista === 'flat') {
     if (!tables.length) main = empty('Esta zona no tiene mesas', can('stock') ? 'Tocá “Editar plano” para armarla.' : '');
-    else {
+    else if (realIn) {
+      // ADENTRO: las mesas con sus bancos de madera y sillas, donde están de verdad, ocupando toda la pantalla; sin heladera, mostrador ni 3D.
+      // Orientación pedida por Ivan: la puerta arriba y la pared de las mesas 1, 2 y 3 a la izquierda, con las tres en vertical pegadas a ese borde
+      const pad = .1, inf = .05, CH = PL.CH, Q = vis.map(t => ({ t, q: RP[t.n] }));
+      const SC = r => ({ u0: -r.x1, u1: -r.x0, v0: r.y0, v1: r.y1 });   // metros del local -> ejes de la pantalla (u: derecha, v: abajo)
+      const chR = c => ({ x0: c.x - CH / 2, x1: c.x + CH / 2, y0: c.y - CH / 2, y1: c.y + CH / 2 });
+      const all = Q.map(o => SC(o.q)).concat(PL.B.map(SC), PL.C.map(c => SC(chR(c))));
+      const u0 = Math.min(...all.map(r => r.u0)) - pad, u1 = Math.max(...all.map(r => r.u1)) + pad, v0 = Math.min(...all.map(r => r.v0)) - pad, v1 = Math.max(...all.map(r => r.v1)) + pad;
+      const pc = v => v.toFixed(3) + '%', box = (r, g = 0) => { const q = SC(r); return `left:${pc((q.u0 - g - u0) / (u1 - u0) * 100)};top:${pc((q.v0 - g - v0) / (v1 - v0) * 100)};width:${pc((q.u1 - q.u0 + 2 * g) / (u1 - u0) * 100)};height:${pc((q.v1 - q.v0 + 2 * g) / (v1 - v0) * 100)}`; };
+      const bancos = PL.B.map(r => `<i class="bn ${SC(r).u1 - SC(r).u0 > SC(r).v1 - SC(r).v0 ? 'h' : 'v'}" style="${box(r)}"></i>`).join('');
+      // el respaldo queda del lado contrario a la mesa
+      const sillas = PL.C.map(c => { const fx = -c.f[0], fy = c.f[1], b = Math.abs(fx) > Math.abs(fy) ? (fx > 0 ? 'l' : 'r') : (fy > 0 ? 't' : 'b'); return `<i class="ch ${c.c}" data-b="${b}" style="${box(chR(c))}"></i>`; }).join('');
+      const ar = (u1 - u0) / (v1 - v0);
+      main = `<div class="fpl" role="group" aria-label="Mesas de adentro" style="--a0:${(ar * .8).toFixed(3)};--a1:${(ar * 1.25).toFixed(3)};--ar:${ar.toFixed(3)}">${bancos}${sillas}${Q.map(({ t, q }) => {
+        const I = info(t);
+        const sub = I.st === 'busy' || I.st === 'bill' ? `<span class="fw">${esc(I.o.mozo || I.o.por || '')}</span>${I.o.pax ? `<i class="fp" title="Personas">${I.o.pax}</i>` : ''}` : I.st === 'res' ? `<span class="fw">${esc(I.r.hora)}</span>` : '';
+        return `<button class="fm ${I.st}${Math.min(q.x1 - q.x0, q.y1 - q.y0) < .65 ? ' sm' : ''}${selT === t.n ? ' sel' : ''}" data-m="${esc(t.n)}" style="${box(q, inf)}" aria-label="Mesa ${esc(t.n)}"><b>${esc(t.n)}</b>${sub}</button>`;
+      }).join('')}</div>`;
+    } else {
       // plano plano, como en Fudo: cada mesa en su lugar, roja si está ocupada y verde si está libre; la elegida lleva un aro amarillo
       const rs = [...new Set(tables.map(t => t.r))].sort((a, b) => a - b), cs = [...new Set(tables.map(t => t.c))].sort((a, b) => a - b);
       main = `<div class="flat" style="--c:${cs.length};--r:${rs.length}">${tables.map(t => {
@@ -226,9 +247,9 @@ VIEWFN.salon = el => {
     // ── salón con panel (como Fudo): el plano a la izquierda y, al elegir una mesa, su pedido a la derecha sin cambiar de pantalla ──
     const badges = zz => { const ts = zonaTables(zz, zonas.indexOf(zz), zonas), n = f => ts.filter(t => abiertas.some(o => o.mesa === t.n && f(o))).length, nb = n(o => o.cuenta), nu = n(o => !o.cuenta); return (nu ? `<i class="fb busy">${nu}</i>` : '') + (nb ? `<i class="fb bill">${nb}</i>` : ''); };
     const zoneTabs = `<div class="fx-zones">${zonas.map((zz, i) => `<button class="fx-z ${i === zonaSel ? 'on' : ''}" data-z="${i}">${esc(zz.name)}${badges(zz)}</button>`).join('')}</div>`;
-    const vistas = `<div class="fx-vs">${[['flat', 'Plano'], ['local', '3D'], ['lista', 'Lista']].map(([k, l]) => `<button class="${k === vista ? 'on' : ''}" data-vista="${k}">${l}</button>`).join('')}</div>`;
+    const vistas = `<div class="fx-vs">${[['flat', 'Plano'], ['lista', 'Lista']].map(([k, l]) => `<button class="${k === vista ? 'on' : ''}" data-vista="${k}">${l}</button>`).join('')}</div>`;
     const gotoHtml = `<div class="fx-goto">${icon('M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z', 16)}<input id="goto" placeholder="Ir a mesa" autocomplete="off" autocapitalize="characters" aria-label="Ir a mesa"></div>`;
-    const mapInner = `<div class="fx-zt">${vista === 'lista' ? '<span class="fx-zones"></span>' : zoneTabs}<div class="fx-zt-r">${L3 ? '<button type="button" class="fx-xm" title="Armar una mesa más: separás una de las dobles" aria-label="Armar una mesa más">＋ Mesa</button>' : ''}${vistas}${can('stock') ? '<button type="button" class="fx-cfg" id="pedit" title="Configurar salas y mesas" aria-label="Configurar salas y mesas">≡</button>' : ''}</div></div><div class="fx-plan" data-keep="map">${main}</div>`;
+    const mapInner = `<div class="fx-zt">${vista === 'lista' ? '<span class="fx-zones"></span>' : zoneTabs}<div class="fx-zt-r">${L3 ? '<button type="button" class="fx-xm" title="Armar una mesa más: separás una de las dobles" aria-label="Armar una mesa más">＋ Mesa</button>' : ''}${vistas}${can('stock') ? '<button type="button" class="fx-cfg" id="pedit" title="Configurar salas y mesas" aria-label="Configurar salas y mesas">≡</button>' : ''}</div></div><div class="fx-plan${vista === 'flat' && realIn && !planEdit ? ' real' : ''}" data-keep="map">${main}</div>`;
     const bindAll = () => {
       $$('[data-z]', el).forEach(b => b.onclick = () => { zonaSel = +b.dataset.z; render(); });
       $$('[data-vista]', el).forEach(b => b.onclick = () => { salonVista = b.dataset.vista; local.set('salonVista', salonVista); render(); });

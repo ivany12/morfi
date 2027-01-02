@@ -126,7 +126,7 @@ const VIEWS = {
   stock: ['Stock', 'M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10'],
   compras: ['Gastos y compras', 'M3 4h3l2 11h11l2-8H7M10 20h.01M17 20h.01'],
   reportes: ['Reportes', 'M4 20V4M4 20h16M8 16l4-5 3 3 5-6'],
-  productos: ['Carta', 'M5 4h14v16H5zM9 8h6M9 12h6M9 16h4'],
+  productos: ['Menú', 'M5 4h14v16H5zM9 8h6M9 12h6M9 16h4'],
   personal: ['Personal', 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19a6 6 0 0 1 12 0M17 11a3 3 0 1 0 0-6M21 19a6 6 0 0 0-4-5.6'],
   ajustes: ['Ajustes', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12l2-1-1-3-2 .3-1.5-1.5L17 5l-3-1-1 2h-2L10 4 7 5l.5 1.8L6 8.3 4 8 3 11l2 1-2 1 1 3 2-.3 1.5 1.5L7 19l3 1 1-2h2l1 2 3-1-.5-1.8 1.5-1.5 2 .3 1-3z']
 };
@@ -141,6 +141,7 @@ let ME = null;
 /* Salón agrupa lo que se atiende en el momento (como Fudo): Mesas / Delivery / Mostrador / Mostrador express / Reservas, en un solo ítem del menú con pestañas.
    Cada pestaña es una ruta; el permiso es el de su sección ('pedidos' cubre Delivery, Mostrador y Mostrador express). */
 const GROUP_TABS = [['salon', 'Mesas', 'salon'], ['delivery', 'Delivery', 'pedidos'], ['mostrador', 'Mostrador', 'pedidos'], ['express', 'Mostrador express', 'pedidos'], ['reservas', 'Reservas', 'reservas']];
+const OCULTAS = ['express', 'reservas'];   // pestañas del Salón que Ivan no usa: no se muestran
 const ROUTE_PERM = { delivery: 'pedidos', mostrador: 'pedidos', express: 'pedidos' };
 const permOf = v => ROUTE_PERM[v] || v;
 const orderTab = o => !o || o.tipo === 'mesa' ? 'salon' : o.express ? 'express' : o.tipo === 'delivery' ? 'delivery' : 'mostrador';
@@ -410,7 +411,7 @@ function render(soft) {
 }
 const logoHTML = (s, big) => /shivo/i.test(s.local || '') ? `<a class="logo${big ? ' big' : ''}" href="#">SHIVO'S</a>` : `<a class="logo plain${big ? ' big' : ''}" href="#">${esc(s.local || 'Gestión')}</a>`;
 function closeMenu() { $$('.menu-pop').forEach(m => m.remove()); }
-const NAV_ORDER = ['salon', 'cocina', 'caja', 'ventas', 'productos', 'clientes', 'compras', 'stock', 'reservas', 'reportes', 'personal', 'ajustes', 'inicio'];
+const NAV_ORDER = ['salon', 'cocina', 'caja', 'ventas', 'compras', 'productos', 'clientes', 'stock', 'reservas', 'reportes', 'personal', 'ajustes', 'inicio'];
 function shell(view, soft) {
   const ae = document.activeElement;
   if (soft && ae && ae.matches('input,textarea,select') && ae.closest('.main') && !ae.hasAttribute('data-live')) return; // no pisar mientras escriben (salvo el buscador del pedido, que se rearma solo)
@@ -432,7 +433,8 @@ function shell(view, soft) {
   const cur = inGroup ? 'salon' : curTab;
   const order = NAV_ORDER.filter(v => v === 'salon' ? gtabs.length : allowed.includes(v) && !GROUP_TABS.some(g => g[0] === v || g[2] === v)).concat(allowed.filter(v => !NAV_ORDER.includes(v) && !GROUP_TABS.some(g => g[0] === v || g[2] === v)));
   const tab = v => `<a href="#${v === 'salon' ? gtabs[0][0] : v}" class="${cur === v ? 'on' : ''}" title="${esc(VIEWS[v][0])}">${icon(VIEWS[v][1], 22)}<span>${esc(v === 'compras' ? 'Gastos' : VIEWS[v][0])}</span>${badge[v] ? `<b class="badge ${v === 'salon' ? 'hot' : ''}">${badge[v]}</b>` : ''}</a>`;
-  const gbar = inGroup && gtabs.length > 1 ? `<nav class="subbar grpbar" aria-label="Salón">${gtabs.map(([r, l]) => `<a href="#${r}" class="${curTab === r ? 'on' : ''}">${esc(l)}${tabBadge[r] ? `<b class="badge ${r === 'reservas' ? '' : 'hot'}">${tabBadge[r]}</b>` : ''}</a>`).join('')}</nav>` : '';
+  const gshow = gtabs.filter(g => !OCULTAS.includes(g[0]));   // Mostrador express y Reservas siguen existiendo por dentro, pero no se muestran
+  const gbar = inGroup && gshow.length > 1 ? `<nav class="subbar grpbar" aria-label="Salón">${gshow.map(([r, l]) => `<a href="#${r}" class="${curTab === r ? 'on' : ''}">${esc(l)}${tabBadge[r] ? `<b class="badge ${r === 'reservas' ? '' : 'hot'}">${tabBadge[r]}</b>` : ''}</a>`).join('')}</nav>` : '';
   const caja = openCash();
   app.innerHTML = `<header class="top">${logoHTML(s)}<nav class="tnav">${order.map(tab).join('')}</nav>
     <div class="tright">${allowed.includes('caja') ? `<a class="cajast ${caja ? 'on' : ''}" href="#caja"><i></i><span>${caja ? 'Caja abierta' : 'Caja cerrada'}</span></a>` : ''}<span class="clock" id="clk">${hhmm(Date.now())}</span>
